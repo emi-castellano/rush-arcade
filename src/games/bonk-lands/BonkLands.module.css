@@ -446,26 +446,26 @@
   position: absolute;
   top: calc(52px + env(safe-area-inset-top));
   left: calc(10px + env(safe-area-inset-left));
-  width: min(210px, 46vw);
+  width: min(168px, 40vw);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   pointer-events: none;
 }
 .quests {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
 }
 .quest {
   position: relative;
-  padding: 6px 9px 7px;
-  border: 3px solid var(--ink);
-  border-radius: 12px;
+  padding: 3px 6px 4px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
   background: linear-gradient(180deg, rgba(255, 246, 227, 0.96), rgba(255, 233, 196, 0.94));
   box-shadow: 0 3px 0 rgba(43, 29, 46, 0.5);
-  font-size: 12px;
-  line-height: 1.15;
+  font-size: 10px;
+  line-height: 1.1;
   animation: questIn 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
 .questTop {
@@ -476,24 +476,28 @@
 }
 .questTop span {
   font-weight: 800;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .questTop em {
   flex: none;
   font-style: normal;
-  font-size: 10px;
+  font-size: 8px;
   font-weight: 900;
   color: #fff;
-  padding: 2px 6px;
-  border-radius: 8px;
-  border: 2px solid var(--ink);
+  padding: 1px 4px;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
 .quest i {
   display: block;
-  margin-top: 5px;
-  height: 7px;
-  border: 2px solid var(--ink);
-  border-radius: 6px;
+  margin-top: 3px;
+  height: 5px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
   background: #e6d6b8;
   overflow: hidden;
 }
@@ -674,4 +678,17 @@
 .cta:hover,
 .alt:hover {
   filter: brightness(1.06);
+}
+
+.healing {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #b6ffd2, #6fe3a0);
+  color: #0e5a33;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 3px 0 rgba(43, 29, 46, 0.5);
+  animation: questIn 0.3s ease-out;
 }

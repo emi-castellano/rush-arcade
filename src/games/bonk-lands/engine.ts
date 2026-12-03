@@ -5,6 +5,7 @@ import {
   RESOURCE_HP, RESPAWN, REWARD_COLOR, REWARD_NAME, REWARD_RANGE, SPAWN, SPECIAL, WARRIOR, WEAPONS,
   weaponDamage, type Reward, type RewardKind, type WeaponId,
 } from './config';
+import { HEAL_ZONES } from './landmarks';
 import { BOSS_SPOTS, SPECIAL_SPOTS, areaAt, blocked, mulberry, scatter } from './world';
 
 const COMBO_TIME = 4.5;
@@ -186,6 +187,7 @@ export interface Snapshot {
   combo: number;
   comboFrac: number;
   callout: { text: string; id: number } | null;
+  healing: boolean;
   quests: { id: number; label: string; progress: number; target: number; reward: string; color: string }[];
   banner: { title: string; sub: string; id: number } | null;
   hasSave: boolean;
@@ -260,6 +262,9 @@ export class BonkEngine {
   private calloutT = 0;
   private heartT = 0;
   private pickupN = 0;
+  private sinceHurt = 9;
+  private healT = 0;
+  healing = false;
 
   // input
   private keys = new Set<string>();
@@ -320,6 +325,7 @@ export class BonkEngine {
       combo: this.combo,
       comboFrac: this.combo ? Math.max(0, this.comboT / COMBO_TIME) : 0,
       callout: this.callout,
+      healing: this.healing,
       quests: this.quests.map((q) => ({ id: q.id, label: questLabel(q), progress: q.progress, target: q.target, reward: `${fmtReward(q.reward)} ${REWARD_NAME[q.reward.kind]}`, color: REWARD_COLOR[q.reward.kind] })),
       banner: this.banner,
       hasSave: this.hasSave,
@@ -723,6 +729,20 @@ export class BonkEngine {
     p.flash = Math.max(0, p.flash - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.regen * dt);
+    this.sinceHurt += dt;
+    const inSpring = HEAL_ZONES.some((z) => Math.hypot(p.x - z.x, (p.y - z.y) / 0.62) < z.r);
+    const heal = inSpring && this.sinceHurt > 1.5 && p.hp < this.stats.maxHp;
+    if (heal !== this.healing) { this.healing = heal; this.emit(); }
+    if (heal) {
+      p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.maxHp * 0.02 * dt);
+      this.healT -= dt;
+      if (this.healT <= 0) {
+        this.healT = 0.9;
+        sfx.heal();
+        this.ring(p.x, p.y + 4, 40, '#7dffb0', 0.7);
+      }
+      if (Math.random() < dt * 8) this.star(p.x + (Math.random() - 0.5) * 36, p.y - 20 - Math.random() * 30, 7, '#9dffc4');
+    }
     if (p.hp / this.stats.maxHp < 0.3) {
       this.heartT -= dt;
       if (this.heartT <= 0) {
@@ -1032,6 +1052,7 @@ export class BonkEngine {
     const p = this.player;
     if (this.phase !== 'play' || p.invuln > 0) return;
     p.hp -= dmg;
+    this.sinceHurt = 0;
     p.flash = 0.18;
     p.invuln = 0.35;
     p.kx += Math.cos(dir) * 260;

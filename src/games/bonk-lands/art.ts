@@ -1,6 +1,7 @@
 /** Smooth vector cartoon art: everything is drawn with canvas paths, no sprites. */
 import { AREAS, WEAPONS, type WeaponId } from './config';
 import type { Enemy, Resource } from './engine';
+import { mulberry } from './world-rng';
 
 type G = CanvasRenderingContext2D;
 export const INK = '#2b1d2e';
@@ -541,6 +542,93 @@ export function drawBoss(g: G, e: Enemy, time: number) {
   g.restore();
 }
 
+
+/**
+ * A faceted, believable boulder: irregular silhouette, lit and shaded planes, cracks, speckles,
+ * pebbles at its base, plus moss / snow caps / lava veins depending on the land.
+ */
+export function drawRock(g: G, x: number, y: number, rw: number, rh: number, colors: [string, string], seed: number, style: 'plain' | 'moss' | 'snow' | 'lava' = 'plain') {
+  const rnd = mulberry(Math.floor(seed) | 0);
+  const n = 11;
+  const P: [number, number][] = [];
+  const flat: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * TAU - Math.PI / 2 + (rnd() - 0.5) * 0.25;
+    const r = 0.8 + rnd() * 0.32;
+    const px = x + Math.cos(ang) * rw * r;
+    const py = Math.sin(ang) > 0 ? y + Math.sin(ang) * rh * 0.5 * r : y + Math.sin(ang) * rh * r;
+    P.push([px, py]);
+    flat.push(px, py);
+  }
+  const cx = x - rw * 0.06;
+  const cy = y - rh * 0.1;
+  // pebbles at the base
+  oval(g, x - rw * 1.02, y + rh * 0.42, rw * 0.2, rh * 0.14, colors[0], 1.5);
+  oval(g, x + rw * 0.95, y + rh * 0.46, rw * 0.14, rh * 0.1, colors[0], 1.5);
+  poly(g, flat, colors[0]);
+  const face = (idx: number[], color: string, alpha: number) => {
+    g.beginPath();
+    g.moveTo(cx, cy);
+    for (const i of idx) g.lineTo(P[i][0], P[i][1]);
+    g.closePath();
+    g.globalAlpha = alpha;
+    g.fillStyle = color;
+    g.fill();
+    g.globalAlpha = 1;
+  };
+  face([8, 9, 10, 0, 1], colors[1], 0.6); // lit plane
+  face([2, 3, 4, 5, 6], darken(colors[0], 0.5), 0.5); // shaded plane
+  face([6, 7, 8], darken(colors[0], 0.3), 0.3);
+  // crisp light edge on the upper left
+  g.beginPath();
+  g.moveTo(P[8][0], P[8][1]);
+  for (const i of [9, 10, 0, 1]) g.lineTo(P[i][0], P[i][1]);
+  g.strokeStyle = 'rgba(255,255,255,0.4)';
+  g.lineWidth = 2;
+  g.lineCap = 'round';
+  g.stroke();
+  // cracks + speckles
+  g.strokeStyle = 'rgba(30,15,40,0.32)';
+  g.lineWidth = 1.5;
+  for (let k = 0; k < 2; k++) {
+    const t = P[Math.floor(rnd() * n)];
+    const mx = (cx + t[0]) / 2 + (rnd() - 0.5) * 8;
+    const my = (cy + t[1]) / 2 + (rnd() - 0.5) * 8;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(mx, my);
+    g.lineTo(t[0] * 0.85 + x * 0.15, t[1] * 0.85 + y * 0.15);
+    g.stroke();
+  }
+  g.fillStyle = 'rgba(30,15,40,0.22)';
+  for (let k = 0; k < 7; k++) {
+    g.beginPath();
+    g.arc(x + (rnd() - 0.5) * rw * 1.2, y + (rnd() - 0.4) * rh * 0.8, 0.8 + rnd() * 1.4, 0, TAU);
+    g.fill();
+  }
+  if (style === 'moss') {
+    for (const [i, s] of [[10, 1], [0, 1.3], [1, 0.9]] as const) oval(g, P[i][0], P[i][1] + 3, rw * 0.3 * s, rh * 0.15 * s, '#5fae4a', 0);
+    oval(g, x + rw * 0.6, y + rh * 0.35, rw * 0.22, rh * 0.1, '#6fc257', 0);
+  } else if (style === 'snow') {
+    const s = [P[8][0] + rw * 0.05, P[8][1] + rh * 0.08, P[9][0], P[9][1], P[10][0], P[10][1], P[0][0], P[0][1] - 1, P[1][0], P[1][1], P[2][0] - rw * 0.05, P[2][1] + rh * 0.1,
+      x + rw * 0.45, y - rh * 0.05, x + rw * 0.2, y + rh * 0.14, x - rw * 0.1, y - rh * 0.02, x - rw * 0.35, y + rh * 0.1, P[8][0] + rw * 0.1, P[8][1] + rh * 0.3];
+    poly(g, s, '#f6fcff', 2);
+  } else if (style === 'lava') {
+    g.strokeStyle = '#ff8a3d';
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(x - rw * 0.5, y + rh * 0.25);
+    g.lineTo(x - rw * 0.15, y);
+    g.lineTo(x - rw * 0.25, y - rh * 0.35);
+    g.moveTo(x + rw * 0.1, y + rh * 0.3);
+    g.lineTo(x + rw * 0.35, y + rh * 0.05);
+    g.stroke();
+    g.strokeStyle = '#ffd27a';
+    g.lineWidth = 1;
+    g.stroke();
+  }
+}
+
 export function drawResource(g: G, q: Resource, time: number) {
   const a = AREAS[q.area];
   const wob = q.shake > 0 ? Math.sin(q.shake * 70) * q.shake * 16 : 0;
@@ -580,13 +668,8 @@ export function drawResource(g: G, q: Resource, time: number) {
     }
   } else {
     g.translate(wob, 0);
-    shadow(g, 0, 14, 36);
-    poly(g, [-34, 14, -28, -12, -10, -30, 14, -26, 32, -6, 34, 14, 12, 20, -16, 20], a.rock[0]);
-    poly(g, [-26, -10, -10, -28, 12, -24, 4, -8, -12, -4], a.rock[1], 0);
-    stroke(g, 'rgba(0,0,0,0.3)', 2.5, [6, -6, 14, 4, 12, 14]);
-    if (a.tree === 'burnt') {
-      stroke(g, '#ff8a3d', 3, [-22, 6, -10, 0, -6, 12]);
-    }
+    shadow(g, 0, 14, 38);
+    drawRock(g, 0, -4, 30, 26, a.rock as [string, string], q.x * 7 + q.y * 13, a.tree === 'pine' ? 'snow' : a.tree === 'burnt' ? 'lava' : a.tree === 'oak' ? 'moss' : 'plain');
   }
   // cracks appear as it takes damage
   const hurt = 1 - q.hp / q.maxHp;

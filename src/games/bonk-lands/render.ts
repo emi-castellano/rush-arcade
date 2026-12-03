@@ -2,7 +2,7 @@ import { AREA, AREAS, REWARD_COLOR, RESPAWN, SPAWN, WORLD, type Reward, type Rew
 import { INK, drawBoss, drawHero, drawResource, drawWarrior, drawWeapon, oval, shadow } from './art';
 import { fmtReward, type BonkEngine, type Enemy } from './engine';
 import { Atmosphere, makeGroundTiles, makeWashes, type Light } from './atmosphere';
-import { PIECES } from './landmarks';
+import { HEAL_ZONES, PIECES } from './landmarks';
 import { GATES, WALLS, areaAt, makeDecorations, type Rect } from './world';
 
 type G = CanvasRenderingContext2D;
@@ -362,9 +362,6 @@ export class Renderer {
     // lakes, flower fields, ruin floors…
     for (const pc of PIECES) if (pc.layer === 'ground' && nearPiece(pc.x, pc.y)) pc.draw(g, e.time);
 
-    // spawn pad
-    oval(g, SPAWN.x, SPAWN.y + 10, 62, 34, '#d9c9a3', 0);
-    oval(g, SPAWN.x, SPAWN.y + 10, 46, 24, '#efe2c0', 0);
 
     const wall = (r: Rect, area: number) => {
       const a = AREAS[area];
@@ -652,6 +649,7 @@ export class Renderer {
       g.fillStyle = color;
       g.fill();
     };
+    for (const z of HEAL_ZONES) if (z.area <= e.bossesDown) { dot(z.x, z.y, 62, '#fff'); dot(z.x, z.y, 44, '#35d07f'); }
     for (const q of e.resources) if (!q.dead && q.area <= e.bossesDown) dot(q.x, q.y, 20, q.type === 'tree' ? '#1f6b34' : '#6b7186');
     for (const q of e.enemies) {
       if (q.dead || q.area > e.bossesDown) continue;

@@ -269,6 +269,7 @@ export default function BonkLands({ onExit }: Props) {
               </div>
             )}
           </div>
+          {snap.healing && <div className={styles.healing}>✚ Healing spring</div>}
           {snap.callout && <div key={snap.callout.id} className={styles.callout}>{snap.callout.text}</div>}
 
           <div className={styles.corner}>
