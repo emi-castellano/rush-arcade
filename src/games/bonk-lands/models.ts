@@ -254,12 +254,12 @@ export function buildHero(): Rig & { setWeapon(id: WeaponId): void; weaponId: We
       rig.mats = collectMats(root);
     },
     update(t: number, p: Pose & { weaponArc?: number; ranged?: boolean }) {
-      const sw = Math.sin(p.walk * 11);
+      const sw = Math.sin(p.walk);
       const k = mv(t, p.moving);
       legL.rotation.z = sw * 0.7 * k;
       legR.rotation.z = -sw * 0.7 * k;
       body.position.y = Math.abs(sw) * 3 * k + Math.sin(t * 2.4) * 0.5;
-      torso.rotation.x = Math.sin(p.walk * 11) * 0.05 * k;
+      torso.rotation.x = Math.sin(p.walk) * 0.05 * k;
       armL.rotation.z = -sw * 0.8 * k;
       prop.rotation.y = t * (10 + (p.moving ? 12 : 0));
       head.rotation.z = Math.sin(t * 2.4) * 0.03;
@@ -274,7 +274,7 @@ export function buildHero(): Rig & { setWeapon(id: WeaponId): void; weaponId: We
         hand.position.x = 14 + (p.ranged ? -4 * Math.sin(s * Math.PI) : 0);
       } else {
         pivot.rotation.y = -0.55 + Math.sin(t * 2.4) * 0.04;
-        slot.rotation.z = 0.9 + Math.sin(p.walk * 11) * 0.1 * k;
+        slot.rotation.z = 0.9 + Math.sin(p.walk) * 0.1 * k;
         hand.position.x = 14;
       }
     },
@@ -352,7 +352,7 @@ export function buildGoblin(opts: { skin: string; cloth: string; ranged: boolean
   const rig: Rig = {
     root, mats: collectMats(root), top: opts.special ? 76 : 52,
     update(t, p) {
-      const sw = Math.sin(p.walk * 11);
+      const sw = Math.sin(p.walk * 0.6);
       const k = mv(t, p.moving);
       legL.rotation.z = sw * 0.8 * k;
       legR.rotation.z = -sw * 0.8 * k;
@@ -541,7 +541,7 @@ export function buildBoss(area: number): Rig {
   const rig: Rig = {
     root, mats: collectMats(root), top: 160,
     update(t, p) {
-      const sw = Math.sin(p.walk * 8);
+      const sw = Math.sin(p.walk * 0.5);
       const k = mv(t, p.moving);
       legs.forEach((l, i) => (l.rotation.z = (i ? -1 : 1) * sw * 0.45 * k));
       body.position.y = Math.abs(sw) * 4 * k + Math.sin(t * 2) * 1.2;
