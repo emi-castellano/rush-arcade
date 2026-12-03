@@ -61,9 +61,9 @@ export function drawCardArt(canvas: HTMLCanvasElement) {
   oval(g, 80, 130, 90, 40, AREAS[0].ground2, 0);
   oval(g, 250, 60, 90, 40, AREAS[0].ground2, 0);
   const tree = (x: number, y: number) =>
-    drawResource(g, { type: 'tree', area: 0, x, y, r: 17, hp: 1, maxHp: 1, reward: { kind: 'maxHp', amount: 8, rare: false }, dead: 0, shake: 0, grow: 1 }, 0);
+    drawResource(g, { type: 'tree', area: 0, x, y, r: 17, hp: 1, maxHp: 1, reward: { kind: 'maxHp', amount: 8, rare: false }, dead: 0, shake: 0, grow: 1, hurt: 0 }, 0);
   tree(46, 130);
-  drawResource(g, { type: 'rock', area: 0, x: 266, y: 146, r: 26, hp: 1, maxHp: 1, reward: { kind: 'damage', amount: 2, rare: false }, dead: 0, shake: 0, grow: 1 }, 0);
+  drawResource(g, { type: 'rock', area: 0, x: 266, y: 146, r: 26, hp: 1, maxHp: 1, reward: { kind: 'damage', amount: 2, rare: false }, dead: 0, shake: 0, grow: 1, hurt: 0 }, 0);
   badge(g, 46, 18, { kind: 'maxHp', amount: 8, rare: false });
   badge(g, 266, 96, { kind: 'damage', amount: 2, rare: false });
   g.save();

@@ -428,11 +428,12 @@ export class Renderer {
     // labels go on top so a reward is never hidden behind a tree
     const up = (rigTop: number) => rigTop * K + 6;
     for (const [q, r] of this.resources) {
-      if (q.dead || !visible(q.x, q.y)) continue;
+      // labels belong to a tree or rock you can actually see, not one half off-screen
+      if (q.dead || !visible(q.x, q.y) || Math.abs(q.x - cx) > (this.w / this.zoom) * 0.52 || Math.abs(q.y - cy) > (this.h / this.zoom) * 0.7) continue;
       this.label(g, q.x, q.y, dpr);
       const top = q.y - up(r.h) - 10;
       badge(g, q.x, top, q.reward);
-      if (q.hp < q.maxHp) bar(g, q.x, top + 15, 44, q.hp / q.maxHp, '#ffd23f');
+      if (q.hurt > 0 && q.hp < q.maxHp) bar(g, q.x, top + 15, 44, q.hp / q.maxHp, '#ffd23f');
     }
     for (const q of e.enemies) {
       if (q.dead || !visible(q.x, q.y)) continue;

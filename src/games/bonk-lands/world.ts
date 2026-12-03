@@ -126,6 +126,7 @@ export function scatter(area: number, count: number, taken: Spot[], minGap: numb
     const p = { x: a.x + 90 + rnd() * (AREA - 180), y: a.y + 90 + rnd() * (AREA - 180) };
     if (keepOut.some(([q, d]) => Math.hypot(p.x - q.x, p.y - q.y) < d)) continue;
     if (taken.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < minGap)) continue;
+    if (blocked(p.x, p.y, 70, 99)) continue; // never inside walls or scenery
     out.push(p);
     taken.push(p);
   }

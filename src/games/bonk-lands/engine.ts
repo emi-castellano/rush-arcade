@@ -26,6 +26,7 @@ export interface Resource {
   dead: number; // respawn countdown, 0 = alive
   shake: number;
   grow: number;
+  hurt: number; // seconds the health bar stays up after a hit
 }
 
 export type EnemyRole = 'warrior' | 'special' | 'boss';
@@ -371,7 +372,7 @@ export class BonkEngine {
           const hp = RESOURCE_HP[type][area];
           this.resources.push({
             type, area, x: p.x, y: p.y, r: type === 'tree' ? 17 : 26, hp, maxHp: hp,
-            reward: this.rollReward(area, ['maxHp', 'damage']), dead: 0, shake: 0, grow: 1,
+            reward: this.rollReward(area, ['maxHp', 'damage']), dead: 0, shake: 0, grow: 1, hurt: 0,
           });
         }
       };
@@ -870,6 +871,7 @@ export class BonkEngine {
   private hurtResource(q: Resource, dmg: number, crit = false) {
     q.hp -= dmg;
     q.shake = 0.25;
+    q.hurt = 3;
     const a = AREAS[q.area];
     this.damageText(q.x, q.y - (q.type === 'tree' ? 60 : 30), dmg, '#ffffff', crit);
     this.star(q.x, q.y - (q.type === 'tree' ? 30 : 10), crit ? 34 : 22, crit ? '#ffe45e' : '#ffffff');
@@ -1087,6 +1089,7 @@ export class BonkEngine {
     const p = this.player;
     for (const q of this.resources) {
       q.shake = Math.max(0, q.shake - dt);
+      q.hurt = Math.max(0, q.hurt - dt);
       q.grow = Math.min(1, q.grow + dt * 2.5);
       if (!q.dead) continue;
       q.dead -= dt;
