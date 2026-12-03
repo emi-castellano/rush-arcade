@@ -6,6 +6,10 @@ class Synth {
   master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   muted = getMuted();
+  /** Reverb send amount (0..1) applied to new one-shot sounds. */
+  wet = 0;
+  /** Input of the shared reverb; connect anything here to give it room. */
+  sendBus: GainNode | null = null;
   private loops = new Map<string, { src: AudioScheduledSourceNode; gain: GainNode; filt: BiquadFilterNode }>();
 
   /** Must be called from a user gesture. */
@@ -18,7 +22,28 @@ class Synth {
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.6;
-      this.master.connect(this.ctx.destination);
+      // gentle limiter so layered effects never clip
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -16;
+      comp.knee.value = 14;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.18;
+      this.master.connect(comp).connect(this.ctx.destination);
+      // small generated-room reverb
+      const sr = this.ctx.sampleRate;
+      const irLen = Math.floor(sr * 1.6);
+      const ir = this.ctx.createBuffer(2, irLen, sr);
+      for (let c = 0; c < 2; c++) {
+        const ch = ir.getChannelData(c);
+        for (let i = 0; i < irLen; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
+      }
+      const conv = this.ctx.createConvolver();
+      conv.buffer = ir;
+      const wetOut = this.ctx.createGain();
+      wetOut.gain.value = 0.55;
+      this.sendBus = this.ctx.createGain();
+      this.sendBus.connect(conv).connect(wetOut).connect(this.master);
       const len = this.ctx.sampleRate * 2;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -45,8 +70,16 @@ class Synth {
     g.gain.exponentialRampToValueAtTime(vol, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(this.master);
+    this.send(g, this.wet);
     o.start(t);
     o.stop(t + dur + 0.03);
+  }
+
+  private send(node: AudioNode, amount: number) {
+    if (!this.ctx || !this.sendBus || amount <= 0) return;
+    const s = this.ctx.createGain();
+    s.gain.value = amount;
+    node.connect(s).connect(this.sendBus);
   }
 
   /** Filtered noise burst; the filter frequency can sweep f0 -> f1. */
@@ -64,6 +97,7 @@ class Synth {
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f).connect(g).connect(this.master);
+    this.send(g, this.wet);
     s.start(t, Math.random() * 1.5);
     s.stop(t + dur + 0.03);
   }

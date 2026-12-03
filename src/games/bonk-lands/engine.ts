@@ -7,6 +7,10 @@ import {
 } from './config';
 import { BOSS_SPOTS, SPECIAL_SPOTS, areaAt, blocked, mulberry, scatter } from './world';
 
+const COMBO_TIME = 4.5;
+const CRIT_CHANCE = 0.14;
+const MILESTONES: [number, string][] = [[5, 'NICE!'], [10, 'GREAT!'], [20, 'AWESOME!'], [35, 'UNSTOPPABLE!'], [50, 'RAMPAGE!!'], [75, 'GODLIKE!!!'], [100, 'LEGENDARY!!!']];
+
 const SAVE_KEY = 'rush-arcade.bonk-lands.save';
 
 export interface Resource {
@@ -55,6 +59,7 @@ export interface Enemy {
   wanderY: number;
   wanderT: number;
   attackCount: number;
+  squash: number;
 }
 
 export interface Projectile {
@@ -70,6 +75,7 @@ export interface Projectile {
   color: string;
   returning: boolean;
   hit: Set<object>;
+  crit?: boolean;
 }
 
 export interface Particle {
@@ -85,6 +91,8 @@ export interface Particle {
 }
 
 export interface Floater {
+  crit?: boolean;
+  age?: number;
   x: number;
   y: number;
   text: string;
@@ -101,6 +109,37 @@ export interface Wave {
   dmg: number;
   hit: boolean;
   color: string;
+}
+
+/** Short-lived visual effects drawn by the renderer. */
+export interface Fx {
+  type: 'ring' | 'slash' | 'star' | 'glow';
+  x: number;
+  y: number;
+  a: number;
+  arc: number;
+  r: number;
+  life: number;
+  max: number;
+  color: string;
+}
+
+/** A reward gem that bursts out of a kill and flies into the hero. */
+export interface Orb {
+  x: number;
+  y: number;
+  ox: number;
+  oy: number;
+  vx: number;
+  vy: number;
+  age: number;
+  delay: number;
+  color: string;
+  size: number;
+  last: boolean;
+  text: string;
+  textColor: string;
+  rare: boolean;
 }
 
 export type Phase = 'ready' | 'play' | 'dead' | 'victory';
@@ -120,6 +159,9 @@ export interface Snapshot {
   hotbar: (WeaponId | null)[];
   active: number;
   boss: { name: string; hp: number; maxHp: number } | null;
+  combo: number;
+  comboFrac: number;
+  callout: { text: string; id: number } | null;
   banner: { title: string; sub: string; id: number } | null;
   hasSave: boolean;
 }
@@ -145,6 +187,7 @@ function loadSave(): SaveData | null {
   }
 }
 
+const w_color = (id: WeaponId) => WEAPONS[id].color;
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 export const fmtReward = (r: Reward) => (r.kind === 'regen' ? `+${r.amount.toFixed(2)}/s` : `+${r.amount}`);
@@ -172,6 +215,23 @@ export class BonkEngine {
   floaters: Floater[] = [];
   waves: Wave[] = [];
   shake = 0;
+  fx: Fx[] = [];
+  orbs: Orb[] = [];
+  /** View effects, read by the renderer. */
+  camKick = { x: 0, y: 0 };
+  zoomPunch = 0;
+  flash = 0;
+  hurtFlash = 0;
+  pulse = 0;
+  // game feel
+  private hitStop = 0;
+  private slow = 0;
+  private combo = 0;
+  private comboT = 0;
+  private callout: Snapshot['callout'] = null;
+  private calloutT = 0;
+  private heartT = 0;
+  private pickupN = 0;
 
   // input
   private keys = new Set<string>();
@@ -229,6 +289,9 @@ export class BonkEngine {
       hotbar: [...this.hotbar],
       active: this.active,
       boss: boss ? { name: AREAS[boss.area].boss.name, hp: Math.ceil(boss.hp), maxHp: boss.maxHp } : null,
+      combo: this.combo,
+      comboFrac: this.combo ? Math.max(0, this.comboT / COMBO_TIME) : 0,
+      callout: this.callout,
       banner: this.banner,
       hasSave: this.hasSave,
     };
@@ -254,7 +317,7 @@ export class BonkEngine {
       speed: role === 'boss' ? 120 : role === 'special' ? 165 : 140 + area * 10,
       reward: null, dead: 0, aggro: false, facing: Math.PI / 2, cooldown: 1, windup: 0, move: 'hit', charge: 0,
       kx: 0, ky: 0, flash: 0, grow: 1, walk: Math.random() * 6, wanderX: x, wanderY: y, wanderT: Math.random() * 3,
-      attackCount: 0,
+      attackCount: 0, squash: 0,
     };
     if (role === 'warrior') e.reward = this.rollReward(area, ['regen', 'damage', 'maxHp']);
     return e;
@@ -308,6 +371,9 @@ export class BonkEngine {
     Object.assign(this.player, { x: SPAWN.x, y: SPAWN.y, hp: this.stats.maxHp, cooldown: 0, swing: 0, swingHit: true, invuln: 1.5, kx: 0, ky: 0, vx: 0, vy: 0, flash: 0 });
     this.projectiles = [];
     this.waves = [];
+    this.orbs = [];
+    this.fx = [];
+    this.combo = 0;
     this.area = 0;
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -418,9 +484,34 @@ export class BonkEngine {
 
   // ------------------------------------------------------------ simulation
 
-  update(dt: number) {
+  update(rawDt: number) {
     if (this.paused || this.inventory || this.phase === 'ready' || this.phase === 'victory') return;
+    this.decayView(rawDt);
+    // a few frozen frames on impact make hits feel heavy
+    if (this.hitStop > 0) {
+      this.hitStop -= rawDt;
+      return;
+    }
+    let dt = rawDt;
+    if (this.slow > 0) {
+      this.slow -= rawDt;
+      dt = rawDt * 0.3;
+    }
     this.time += dt;
+    if (this.comboT > 0) {
+      this.comboT -= rawDt;
+      if (this.comboT <= 0) {
+        this.combo = 0;
+        this.emit();
+      }
+    }
+    if (this.calloutT > 0) {
+      this.calloutT -= rawDt;
+      if (this.calloutT <= 0) {
+        this.callout = null;
+        this.emit();
+      }
+    }
 
     if (this.bannerT > 0) {
       this.bannerT -= dt;
@@ -448,6 +539,8 @@ export class BonkEngine {
 
     const boss = this.enemies.find((e) => e.role === 'boss' && !e.dead && e.aggro);
     music.setTheme(boss ? 'boss' : (this.area as 0 | 1 | 2 | 3));
+    const fighting = this.enemies.some((q) => !q.dead && q.aggro && q.area === this.area);
+    music.setIntensity(boss ? 2 : fighting || this.combo >= 3 ? 1 : 0);
 
     this.saveT += dt;
     if (this.saveT > 5) {
@@ -459,6 +552,44 @@ export class BonkEngine {
       this.emitT = 0;
       this.emit();
     }
+  }
+
+  private decayView(dt: number) {
+    const k = Math.exp(-14 * dt);
+    this.camKick.x *= k;
+    this.camKick.y *= k;
+    this.zoomPunch *= Math.exp(-5 * dt);
+    this.flash = Math.max(0, this.flash - dt * 2.4);
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.6);
+    this.pulse = Math.max(0, this.pulse - dt * 3);
+  }
+
+  private kick(dir: number, amount: number) {
+    this.camKick.x += Math.cos(dir) * amount;
+    this.camKick.y += Math.sin(dir) * amount;
+  }
+
+  private ring(x: number, y: number, r: number, color: string, life = 0.45) {
+    this.fx.push({ type: 'ring', x, y, a: 0, arc: 0, r, life, max: life, color });
+  }
+
+  private star(x: number, y: number, r: number, color: string) {
+    this.fx.push({ type: 'star', x, y, a: Math.random() * Math.PI, arc: 0, r, life: 0.22, max: 0.22, color });
+  }
+
+  private bumpCombo() {
+    this.combo++;
+    this.comboT = COMBO_TIME;
+    const hit = MILESTONES.find(([n]) => n === this.combo);
+    if (hit) {
+      this.callout = { text: hit[1], id: (this.callout?.id ?? 0) + 1 };
+      this.calloutT = 1.6;
+      this.player.hp = Math.min(this.stats.maxHp, this.player.hp + this.stats.maxHp * 0.12);
+      this.pulse = 1;
+      this.flash = Math.max(this.flash, 0.25);
+      sfx.combo(MILESTONES.indexOf(hit));
+    }
+    this.emit();
   }
 
   private tryMove(o: { x: number; y: number }, dx: number, dy: number, r: number) {
@@ -519,6 +650,13 @@ export class BonkEngine {
     p.flash = Math.max(0, p.flash - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.regen * dt);
+    if (p.hp / this.stats.maxHp < 0.3) {
+      this.heartT -= dt;
+      if (this.heartT <= 0) {
+        this.heartT = 0.85;
+        sfx.heartbeat();
+      }
+    }
 
     p.cooldown -= dt;
     if (p.swing > 0) {
@@ -567,16 +705,23 @@ export class BonkEngine {
     const p = this.player;
     const id = this.weapon;
     const w = WEAPONS[id];
-    const dmg = this.attackPower;
+    const crit = Math.random() < CRIT_CHANCE;
+    const dmg = this.attackPower * (crit ? 2 : 1);
     if (w.kind !== 'melee') {
       const speed = w.kind === 'boomerang' ? 520 : id === 'taco' ? 480 : 640;
       this.projectiles.push({
         kind: id, x: p.x + Math.cos(p.facing) * 26, y: p.y + Math.sin(p.facing) * 26,
         vx: Math.cos(p.facing) * speed, vy: Math.sin(p.facing) * speed,
-        r: w.kind === 'boomerang' ? 16 : 11, dmg, life: w.range / speed, age: 0, color: w.color, returning: false, hit: new Set(),
+        r: w.kind === 'boomerang' ? 16 : 11, dmg, life: w.range / speed, age: 0, color: w.color, returning: false, hit: new Set(), crit,
       });
+      this.kick(p.facing + Math.PI, 2.5);
+      p.kx -= Math.cos(p.facing) * 40;
+      p.ky -= Math.sin(p.facing) * 40;
       return;
     }
+    this.fx.push({ type: 'slash', x: p.x, y: p.y - 14, a: p.facing, arc: Math.min(w.arc, Math.PI * 2), r: w.range, life: 0.2, max: 0.2, color: crit ? '#ffe45e' : w.color });
+    p.kx += Math.cos(p.facing) * 85;
+    p.ky += Math.sin(p.facing) * 85;
     if (id === 'hammer') {
       this.shake = Math.max(this.shake, 6);
       this.waves.push({ x: p.x, y: p.y, r: 10, max: w.range, dmg: 0, hit: true, color: w.color });
@@ -589,13 +734,13 @@ export class BonkEngine {
     let landed = false;
     for (const e of this.enemies) {
       if (!e.dead && inArc(e.x, e.y, e.r)) {
-        this.hurtEnemy(e, dmg, Math.atan2(e.y - p.y, e.x - p.x), w.knock);
+        this.hurtEnemy(e, dmg, Math.atan2(e.y - p.y, e.x - p.x), w.knock, crit);
         landed = true;
       }
     }
     for (const q of this.resources) {
       if (!q.dead && inArc(q.x, q.y, q.r)) {
-        this.hurtResource(q, dmg);
+        this.hurtResource(q, dmg, crit);
         landed = true;
       }
     }
@@ -607,8 +752,11 @@ export class BonkEngine {
     }
   }
 
-  private damageText(x: number, y: number, amount: number, color: string) {
-    this.floaters.push({ x: x + (Math.random() - 0.5) * 20, y, text: String(Math.round(amount)), color, life: 0.7, size: 17 });
+  private damageText(x: number, y: number, amount: number, color: string, crit = false) {
+    this.floaters.push({
+      x: x + (Math.random() - 0.5) * 20, y, text: crit ? `${Math.round(amount)}!` : String(Math.round(amount)),
+      color: crit ? '#ff9f1c' : color, life: crit ? 1 : 0.7, size: crit ? 30 : 17, crit,
+    });
   }
 
   private burst(x: number, y: number, color: string, n: number, speed: number, grav = 320) {
@@ -620,11 +768,14 @@ export class BonkEngine {
     }
   }
 
-  private hurtResource(q: Resource, dmg: number) {
+  private hurtResource(q: Resource, dmg: number, crit = false) {
     q.hp -= dmg;
     q.shake = 0.25;
     const a = AREAS[q.area];
-    this.damageText(q.x, q.y - (q.type === 'tree' ? 60 : 30), dmg, '#ffffff');
+    this.damageText(q.x, q.y - (q.type === 'tree' ? 60 : 30), dmg, '#ffffff', crit);
+    this.star(q.x, q.y - (q.type === 'tree' ? 30 : 10), crit ? 34 : 22, crit ? '#ffe45e' : '#ffffff');
+    this.hitStop = Math.max(this.hitStop, crit ? 0.06 : 0.025);
+    if (crit) this.shake = Math.max(this.shake, 5);
     if (q.type === 'tree') {
       sfx.chop();
       this.burst(q.x, q.y - 30, a.leaf[1], 6, 150);
@@ -642,32 +793,49 @@ export class BonkEngine {
       this.burst(q.x, q.y - 8, a.rock[0], 26, 240);
     }
     q.dead = RESPAWN[q.type];
-    this.grant(q.reward);
+    this.ring(q.x, q.y - 10, 70, q.type === 'tree' ? '#8be28f' : '#d7dcea');
+    this.hitStop = Math.max(this.hitStop, 0.08);
+    this.bumpCombo();
+    this.grant(q.reward, q.x, q.y - (q.type === 'tree' ? 50 : 14));
   }
 
-  private grant(r: Reward) {
+  private grant(r: Reward, sx?: number, sy?: number) {
     const p = this.player;
     this.stats[r.kind] = Math.round((this.stats[r.kind] + r.amount) * 100) / 100;
     if (r.kind === 'maxHp') p.hp = Math.min(this.stats.maxHp, p.hp + r.amount);
-    this.floaters.push({
-      x: p.x, y: p.y - 62, text: `${fmtReward(r)} ${REWARD_NAME[r.kind]}${r.rare ? '!!' : ''}`,
-      color: REWARD_COLOR[r.kind], life: 1.5, size: r.rare ? 26 : 20,
-    });
-    if (r.rare) sfx.rare();
-    else sfx.reward();
+    const text = `${fmtReward(r)} ${REWARD_NAME[r.kind]}${r.rare ? '!!' : ''}`;
+    // the stat is banked immediately; gems fly to the hero and announce it on arrival
+    const n = (r.rare ? 9 : 4) + Math.min(5, Math.floor(this.combo / 4));
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const s = 150 + Math.random() * 230;
+      this.orbs.push({
+        x: sx ?? p.x, y: sy ?? p.y - 30, ox: sx ?? p.x, oy: sy ?? p.y - 30,
+        vx: Math.cos(ang) * s, vy: Math.sin(ang) * s - 120, age: 0, delay: i * 0.03,
+        color: REWARD_COLOR[r.kind], size: r.rare ? 8 : 6, last: i === n - 1, text, textColor: REWARD_COLOR[r.kind], rare: r.rare,
+      });
+    }
     this.emit();
   }
 
-  private hurtEnemy(e: Enemy, dmg: number, dir: number, knock: number) {
+  private hurtEnemy(e: Enemy, dmg: number, dir: number, knock: number, crit = false) {
     e.hp -= dmg;
     e.flash = 0.12;
+    e.squash = 1;
+    this.kick(dir, crit ? 9 : 4);
+    this.hitStop = Math.max(this.hitStop, crit ? 0.075 : 0.035);
+    this.star(e.x - Math.cos(dir) * e.r * 0.4, e.y - e.r * 0.8, crit ? 46 : 28, crit ? '#ffe45e' : '#ffffff');
+    if (crit) {
+      this.shake = Math.max(this.shake, 7);
+      this.flash = Math.max(this.flash, 0.12);
+    }
     if (!e.aggro) this.alert(e);
     const mass = e.role === 'boss' ? 0.08 : e.role === 'special' ? 0.5 : 1;
     e.kx += Math.cos(dir) * knock * mass * 1.6;
     e.ky += Math.sin(dir) * knock * mass * 1.6;
-    this.damageText(e.x, e.y - e.r * 2, dmg, '#ffe45e');
-    this.burst(e.x, e.y - e.r * 0.7, '#ffffff', 5, 180);
-    sfx.hit();
+    this.damageText(e.x, e.y - e.r * 2, dmg, '#ffe45e', crit);
+    this.burst(e.x, e.y - e.r * 0.7, crit ? '#ffd23f' : '#ffffff', crit ? 10 : 5, 180);
+    sfx.hit(crit);
     if (e.hp <= 0) this.killEnemy(e);
   }
 
@@ -678,9 +846,12 @@ export class BonkEngine {
     e.charge = 0;
     sfx.enemyDie();
     this.burst(e.x, e.y - e.r, e.role === 'boss' ? a.boss.cloth : a.warrior.skin, e.role === 'boss' ? 60 : 20, 260);
+    this.ring(e.x, e.y - e.r * 0.6, e.role === 'boss' ? 200 : 90, e.role === 'boss' ? a.boss.cloth : '#ffffff', e.role === 'boss' ? 0.8 : 0.45);
+    this.hitStop = Math.max(this.hitStop, e.role === 'boss' ? 0.22 : 0.1);
+    if (e.role !== 'boss') this.bumpCombo();
     if (e.role === 'warrior') {
       e.dead = RESPAWN.warrior;
-      if (e.reward) this.grant(e.reward);
+      if (e.reward) this.grant(e.reward, e.x, e.y - e.r);
     } else if (e.role === 'special') {
       e.dead = RESPAWN.special;
       this.specialLoot(e.area);
@@ -704,11 +875,15 @@ export class BonkEngine {
         this.active = slot;
       }
       sfx.newWeapon();
+      this.flash = 0.7;
+      this.ring(this.player.x, this.player.y, 150, w_color(id), 0.7);
       this.say(`NEW WEAPON: ${WEAPONS[id].name}`, slot >= 0 ? WEAPONS[id].blurb : 'Open your bag to put it on the hot bar.', 3.5);
     } else if (upgradable.length) {
       const id = upgradable.includes(this.weapon) ? this.weapon : upgradable[Math.floor(Math.random() * upgradable.length)];
       this.weapons[id] = (this.weapons[id] ?? 1) + 1;
       sfx.upgrade();
+      this.flash = 0.45;
+      this.ring(this.player.x, this.player.y, 130, '#ffd23f', 0.6);
       this.say(`${WEAPONS[id].name} → LV ${this.weapons[id]}`, `Weapon damage is now ${weaponDamage(id, this.weapons[id]!)}`, 3.5);
     } else {
       this.grant({ kind: 'damage', amount: REWARD_RANGE.damage[area][1] * 3, rare: true });
@@ -720,8 +895,14 @@ export class BonkEngine {
   private bossBeaten(e: Enemy) {
     this.bossesDown = Math.max(this.bossesDown, e.area + 1);
     this.shake = 16;
+    this.slow = 1.6;
+    this.flash = 1;
+    this.zoomPunch = 1;
+    this.bumpCombo();
+    for (let i = 0; i < 4; i++) this.fx.push({ type: 'ring', x: e.x, y: e.y - 40, a: 0, arc: 0, r: 160 + i * 110, life: 0.6 + i * 0.25, max: 0.6 + i * 0.25, color: i % 2 ? '#ffd23f' : '#ffffff' });
     sfx.unlock();
-    this.grant({ kind: 'maxHp', amount: REWARD_RANGE.maxHp[e.area][1] * 3, rare: true });
+    music.duck(1.6);
+    this.grant({ kind: 'maxHp', amount: REWARD_RANGE.maxHp[e.area][1] * 3, rare: true }, e.x, e.y - 50);
     this.stats.damage = Math.round((this.stats.damage + REWARD_RANGE.damage[e.area][1]) * 10) / 10;
     this.player.hp = this.stats.maxHp;
     this.projectiles = this.projectiles.filter((q) => q.kind !== 'enemy');
@@ -746,6 +927,8 @@ export class BonkEngine {
     if (e.role === 'boss') {
       sfx.bossRoar();
       this.shake = Math.max(this.shake, 8);
+      this.zoomPunch = Math.max(this.zoomPunch, 0.7);
+      this.hitStop = Math.max(this.hitStop, 0.12);
       e.cooldown = 1.2;
     } else {
       sfx.enemyAlert();
@@ -761,7 +944,11 @@ export class BonkEngine {
     p.invuln = 0.35;
     p.kx += Math.cos(dir) * 260;
     p.ky += Math.sin(dir) * 260;
-    this.shake = Math.max(this.shake, 6);
+    this.shake = Math.max(this.shake, 8);
+    this.hurtFlash = 1;
+    this.hitStop = Math.max(this.hitStop, 0.07);
+    this.kick(dir, 10);
+    this.comboT = Math.min(this.comboT, 1.5);
     this.damageText(p.x, p.y - 50, dmg, '#ff5d5d');
     sfx.hurt();
     if (p.hp <= 0) {
@@ -770,6 +957,7 @@ export class BonkEngine {
       this.deadT = 2.6;
       this.clearInput();
       sfx.die();
+      music.duck(2);
       this.burst(p.x, p.y - 20, '#ffcf9e', 30, 260);
       this.save();
     }
@@ -791,6 +979,7 @@ export class BonkEngine {
       q.dead = 0;
       q.hp = q.maxHp;
       q.grow = 0;
+      this.ring(q.x, q.y - 8, 50, '#fff7a8', 0.5);
       q.reward = this.rollReward(q.area, ['maxHp', 'damage']);
     }
   }
@@ -811,6 +1000,7 @@ export class BonkEngine {
       return;
     }
     e.flash = Math.max(0, e.flash - dt);
+    e.squash = Math.max(0, e.squash - dt * 7);
     e.grow = Math.min(1, e.grow + dt * 2.5);
     e.cooldown -= dt;
 
@@ -993,7 +1183,7 @@ export class BonkEngine {
           return false;
         }
         q.hit.add(e);
-        this.hurtEnemy(e, q.dmg, dir, w.knock);
+        this.hurtEnemy(e, q.dmg, dir, w.knock, q.crit);
         if (q.kind === 'plunger') return false;
       }
       for (const r of this.resources) {
@@ -1003,7 +1193,7 @@ export class BonkEngine {
           return false;
         }
         q.hit.add(r);
-        this.hurtResource(r, q.dmg);
+        this.hurtResource(r, q.dmg, q.crit);
         if (q.kind === 'plunger') return false;
       }
       return true;
@@ -1017,9 +1207,10 @@ export class BonkEngine {
     this.burst(q.x, q.y, '#7ed957', 8, 200);
     this.waves.push({ x: q.x, y: q.y, r: 10, max: 80, dmg: 0, hit: true, color: '#ffb02e' });
     for (const e of this.enemies) {
-      if (!e.dead && dist(q.x, q.y, e.x, e.y) < 80 + e.r) this.hurtEnemy(e, q.dmg, Math.atan2(e.y - q.y, e.x - q.x), WEAPONS.taco.knock);
+      if (!e.dead && dist(q.x, q.y, e.x, e.y) < 80 + e.r) this.hurtEnemy(e, q.dmg, Math.atan2(e.y - q.y, e.x - q.x), WEAPONS.taco.knock, q.crit);
     }
-    for (const r of this.resources) if (!r.dead && dist(q.x, q.y, r.x, r.y) < 80 + r.r) this.hurtResource(r, q.dmg);
+    for (const r of this.resources) if (!r.dead && dist(q.x, q.y, r.x, r.y) < 80 + r.r) this.hurtResource(r, q.dmg, q.crit);
+    this.ring(q.x, q.y, 90, '#ffb02e', 0.4);
   }
 
   private updateWaves(dt: number) {
@@ -1034,6 +1225,44 @@ export class BonkEngine {
     });
   }
 
+  private updateOrbs(dt: number) {
+    const p = this.player;
+    this.orbs = this.orbs.filter((o) => {
+      o.age += dt;
+      if (o.age < o.delay) return true;
+      o.ox = o.x;
+      o.oy = o.y - 14;
+      const t = o.age - o.delay;
+      if (t < 0.32) {
+        // burst out and slow down
+        o.x += o.vx * dt;
+        o.y += o.vy * dt;
+        const f = Math.exp(-5 * dt);
+        o.vx *= f;
+        o.vy *= f;
+        return true;
+      }
+      // then get sucked into the hero, faster and faster
+      const dx = p.x - o.x;
+      const dy = p.y - 14 - o.y;
+      const d = Math.hypot(dx, dy);
+      const sp = 260 + (t - 0.32) * 1500;
+      if (d < 20 || d < sp * dt) {
+        this.pulse = Math.max(this.pulse, 0.6);
+        sfx.pickup(this.pickupN++ % 8, o.rare);
+        if (o.last) {
+          const stack = this.floaters.filter((f) => f.size >= 20 && f.life > 0.5 && !f.crit).length;
+          this.floaters.push({ x: p.x, y: p.y - 62 - stack * 26, text: o.text, color: o.textColor, life: 1.5, size: o.rare ? 26 : 20, crit: o.rare });
+          this.pickupN = 0;
+        }
+        return false;
+      }
+      o.x += (dx / d) * sp * dt;
+      o.y += (dy / d) * sp * dt;
+      return true;
+    });
+  }
+
   private updateEffects(dt: number) {
     this.shake = Math.max(0, this.shake - dt * 30);
     this.particles = this.particles.filter((q) => {
@@ -1045,8 +1274,11 @@ export class BonkEngine {
     });
     this.floaters = this.floaters.filter((f) => {
       f.life -= dt;
-      f.y -= 34 * dt;
+      f.age = (f.age ?? 0) + dt;
+      f.y -= (f.crit ? 46 : 34) * dt;
       return f.life > 0;
     });
+    this.fx = this.fx.filter((f) => ((f.life -= dt), f.life > 0));
+    this.updateOrbs(dt);
   }
 }

@@ -111,24 +111,25 @@ export class Renderer {
     const vw = this.w / this.zoom;
     const vh = this.h / this.zoom;
     const follow = 1 - Math.exp(-8 * dt);
-    this.camX += (p.x - this.camX) * follow;
-    this.camY += (p.y - 20 - this.camY) * follow;
+    this.camX += (p.x + p.vx * 0.22 - this.camX) * follow;
+    this.camY += (p.y - 20 + p.vy * 0.22 - this.camY) * follow;
     if (Math.hypot(p.x - this.camX, p.y - this.camY) > 700) {
       this.camX = p.x;
       this.camY = p.y;
     }
     const clampCam = (v: number, view: number) => (view >= WORLD ? WORLD / 2 : Math.max(view / 2, Math.min(WORLD - view / 2, v)));
-    const cx = clampCam(this.camX, vw);
-    const cy = clampCam(this.camY, vh);
-    this.camX = cx;
-    this.camY = cy;
+    this.camX = clampCam(this.camX, vw);
+    this.camY = clampCam(this.camY, vh);
+    const cx = this.camX + e.camKick.x;
+    const cy = this.camY + e.camKick.y;
 
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.fillStyle = INK;
     g.fillRect(0, 0, this.w, this.h);
     g.save();
     g.translate(this.w / 2, this.h / 2);
-    g.scale(this.zoom, this.zoom);
+    const zp = 1 + e.zoomPunch * 0.06;
+    g.scale(this.zoom * zp, this.zoom * zp);
     const sh = e.shake;
     g.translate(-cx + (Math.random() - 0.5) * sh, -cy + (Math.random() - 0.5) * sh);
     g.lineJoin = 'round';
@@ -263,11 +264,29 @@ export class Renderer {
     }
     for (const f of e.floaters) {
       g.globalAlpha = Math.min(1, f.life * 2.5);
-      outlined(g, f.text, f.x, f.y, f.size, f.color);
+      const age = f.age ?? 1;
+      const pop = 1 + Math.max(0, 0.7 - age * 5) * (f.crit ? 1.4 : 1);
+      g.save();
+      g.translate(f.x, f.y);
+      if (f.crit) g.rotate(Math.sin(age * 40) * Math.max(0, 0.18 - age * 0.4));
+      outlined(g, f.text, 0, 0, f.size * pop, f.color);
+      g.restore();
     }
     g.globalAlpha = 1;
+    this.fxLayer();
     g.restore();
     this.atmo.drawScreen(g, this.w, this.h, e.time);
+    if (e.hurtFlash > 0) {
+      const gr = g.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.25, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.65);
+      gr.addColorStop(0, 'rgba(255,40,60,0)');
+      gr.addColorStop(1, `rgba(255,40,60,${0.6 * e.hurtFlash})`);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, this.w, this.h);
+    }
+    if (e.flash > 0) {
+      g.fillStyle = `rgba(255,252,235,${Math.min(0.7, e.flash * 0.7)})`;
+      g.fillRect(0, 0, this.w, this.h);
+    }
 
     if (p.hp / e.stats.maxHp < 0.3 && e.phase === 'play') {
       const grad = g.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.7);
@@ -405,6 +424,92 @@ export class Renderer {
     }
   }
 
+  /** Slash arcs, impact stars, shock rings, reward gems and the hero's pickup glow. */
+  private fxLayer() {
+    const { g, engine: e } = this;
+    const p = e.player;
+    g.lineCap = 'round';
+    for (const f of e.fx) {
+      const t = 1 - f.life / f.max; // 0 → 1
+      if (f.type === 'ring') {
+        g.globalAlpha = (1 - t) * 0.9;
+        g.beginPath();
+        g.ellipse(f.x, f.y, f.r * (0.2 + 0.8 * (1 - Math.pow(1 - t, 3))), f.r * 0.7 * (0.2 + 0.8 * (1 - Math.pow(1 - t, 3))), 0, 0, TAU);
+        g.lineWidth = 7 * (1 - t) + 1.5;
+        g.strokeStyle = f.color;
+        g.stroke();
+      } else if (f.type === 'star') {
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = 1 - t;
+        g.strokeStyle = f.color;
+        for (let k = 0; k < 8; k++) {
+          const a = f.a + (k / 8) * TAU;
+          const r0 = f.r * 0.15 + f.r * 0.5 * t;
+          const r1 = r0 + f.r * (k % 2 ? 0.35 : 0.6) * (1 - t * 0.5);
+          g.lineWidth = (k % 2 ? 2 : 3.5) * (1 - t);
+          g.beginPath();
+          g.moveTo(f.x + Math.cos(a) * r0, f.y + Math.sin(a) * r0);
+          g.lineTo(f.x + Math.cos(a) * r1, f.y + Math.sin(a) * r1);
+          g.stroke();
+        }
+        const gr = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 0.7);
+        gr.addColorStop(0, 'rgba(255,255,255,0.8)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr;
+        g.fillRect(f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
+        g.globalCompositeOperation = 'source-over';
+      } else if (f.type === 'slash') {
+        const arc = Math.min(f.arc, TAU - 0.01);
+        const full = f.arc >= TAU - 0.01;
+        const a0 = full ? f.a - Math.PI + t * TAU : f.a - arc / 2 + arc * t * 0.35;
+        const a1 = full ? a0 + Math.PI * 1.3 : a0 + arc * (0.55 + 0.45 * Math.min(1, t * 3));
+        g.globalCompositeOperation = 'lighter';
+        for (const [w, al, rr] of [[16, 0.35, 0.86], [7, 0.9, 0.92], [2.5, 1, 0.95]] as const) {
+          g.globalAlpha = al * (1 - t);
+          g.beginPath();
+          g.arc(f.x, f.y, f.r * rr, a0, a1);
+          g.lineWidth = w * (1 - t * 0.6);
+          g.strokeStyle = w < 3 ? '#ffffff' : f.color;
+          g.stroke();
+        }
+        g.globalCompositeOperation = 'source-over';
+      }
+    }
+    g.globalAlpha = 1;
+
+    // gems
+    g.globalCompositeOperation = 'lighter';
+    for (const o of e.orbs) {
+      if (o.age < o.delay) continue;
+      const tr = g.createLinearGradient(o.ox, o.oy, o.x, o.y - 14);
+      tr.addColorStop(0, 'rgba(255,255,255,0)');
+      tr.addColorStop(1, o.color);
+      g.strokeStyle = tr;
+      g.lineWidth = o.size * 0.9;
+      g.beginPath();
+      g.moveTo(o.ox, o.oy);
+      g.lineTo(o.x, o.y - 14);
+      g.stroke();
+      const r = o.size * 3;
+      const gr = g.createRadialGradient(o.x, o.y - 14, 0, o.x, o.y - 14, r);
+      gr.addColorStop(0, '#ffffff');
+      gr.addColorStop(0.25, o.color);
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(o.x - r, o.y - 14 - r, r * 2, r * 2);
+    }
+    // hero pickup pulse
+    if (e.pulse > 0 && e.phase === 'play') {
+      const r = 70 + (1 - e.pulse) * 40;
+      const gr = g.createRadialGradient(p.x, p.y - 14, 0, p.x, p.y - 14, r);
+      gr.addColorStop(0, `rgba(255,240,170,${0.45 * e.pulse})`);
+      gr.addColorStop(1, 'rgba(255,200,90,0)');
+      g.fillStyle = gr;
+      g.fillRect(p.x - r, p.y - 14 - r, r * 2, r * 2);
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+
   private enemy(q: Enemy) {
     const { g, engine: e } = this;
     g.save();
@@ -412,6 +517,13 @@ export class Renderer {
       g.translate(q.x, q.y);
       g.scale(q.grow, q.grow);
       g.translate(-q.x, -q.y);
+    }
+    if (q.squash > 0) {
+      const s = q.squash * q.squash;
+      const fy = q.y + (q.role === 'boss' ? 28 : 12);
+      g.translate(q.x, fy);
+      g.scale(1 + 0.3 * s, 1 - 0.26 * s);
+      g.translate(-q.x, -fy);
     }
     if (q.role === 'boss') drawBoss(g, q, e.time);
     else drawWarrior(g, q, e.time);

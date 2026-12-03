@@ -91,6 +91,7 @@ export default function BonkLands({ onExit }: Props) {
       window.removeEventListener('pagehide', onHide);
       engine.save();
       music.stop();
+      sfx.leave();
     };
   }, [engine]);
 
@@ -246,6 +247,15 @@ export default function BonkLands({ onExit }: Props) {
               <span title="Bosses beaten">♛ {snap.bossesDown}/{AREAS.length}</span>
             </div>
           </div>
+
+          {snap.combo >= 2 && (
+            <div className={styles.combo}>
+              <b key={snap.combo} className={styles.comboNum}>x{snap.combo}</b>
+              <span>COMBO</span>
+              <i><u style={{ width: `${snap.comboFrac * 100}%` }} /></i>
+            </div>
+          )}
+          {snap.callout && <div key={snap.callout.id} className={styles.callout}>{snap.callout.text}</div>}
 
           <div className={styles.corner}>
             <div className={styles.buttons}>

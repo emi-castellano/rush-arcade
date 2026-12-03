@@ -25,7 +25,8 @@ const SWING: Record<WeaponId, () => void> = {
 };
 
 export const sfx = {
-  init: () => { synth.init(); music.resume(); },
+  init: () => { synth.init(); synth.wet = 0.2; music.resume(); },
+  leave: () => { synth.wet = 0; },
   get muted() { return synth.muted; },
   setMuted: (m: boolean) => synth.setMuted(m),
 
@@ -51,7 +52,14 @@ export const sfx = {
     T('sine', 90, 0.3, 0.22, 40);
     [0.06, 0.12, 0.19].forEach((d) => N(0.05, 0.1, jitter(2200), 2, d));
   },
-  hit: () => { N(0.06, 0.22, jitter(1200), 1, 0, 'lowpass', 500); pop(jitter(240), 0.2, 0.1); },
+  hit: (crit = false) => {
+    N(0.06, 0.22, jitter(1200), 1, 0, 'lowpass', 500);
+    pop(jitter(crit ? 300 : 240), crit ? 0.3 : 0.2, 0.1);
+    if (crit) { T('triangle', 1568, 0.18, 0.1, 2400); T('sine', 2093, 0.3, 0.07, undefined, 0.04); }
+  },
+  pickup: (i: number, rare = false) => T(rare ? 'triangle' : 'sine', 880 * Math.pow(2, scale[i % scale.length] / 12), 0.12, 0.09, undefined, 0, 0.002),
+  heartbeat: () => { T('sine', 70, 0.14, 0.3, 45); T('sine', 62, 0.16, 0.24, 40, 0.16); },
+  combo: (tier: number) => [0, 4, 7, 12].slice(0, 2 + Math.min(2, tier)).forEach((s, i) => T('triangle', 523 * Math.pow(2, (s + tier) / 12), 0.28, 0.12, undefined, i * 0.07)),
   bong: () => {
     T('sine', 392, 0.5, 0.2, 385);
     T('sine', 1180, 0.4, 0.07, 1160);
@@ -99,90 +107,191 @@ export const sfx = {
 };
 
 // ---------------------------------------------------------------- music
+//
+// A small look-ahead step sequencer with real structure: 8-bar form, pad / bass / arp / lead / drum
+// layers, a tempo-synced delay and the shared reverb. Layers fade in and out with the action
+// (exploring → fighting → boss) so the score reacts to how you play.
 
 type Note = number | null;
-interface Track {
-  bpm: number;
-  root: number;
-  /** Chord roots (semitones from root), one per bar, with minor flag. */
-  chords: [number, boolean][];
-  melody: Note[];
-  lead: OscillatorType;
-  drive: number;
-}
-
 const _ = null;
 export type ThemeId = 0 | 1 | 2 | 3 | 'boss';
 
+interface Track {
+  bpm: number;
+  swing: number;
+  root: number;
+  /** Four chords (semitones from root, minor?, add7?) – played twice per 8-bar form. */
+  chords: [number, boolean, boolean][];
+  /** Four bars of 16th steps (semitones above root). */
+  melody: Note[];
+  lead: 'pluck' | 'bell' | 'saw' | 'square' | 'flute';
+  /** Bass 16-step pattern: 1 root, 2 octave, 3 fifth. */
+  bass: number[];
+  arp: Note[];
+  kick: number[];
+  snare: number[];
+  hat: number[];
+  perc: number[];
+  pad: OscillatorType;
+  padCut: number;
+  /** Bass timbre. */
+  bassWave: OscillatorType;
+}
+
+const R = (...n: number[]) => n;
+
 const TRACKS: Record<string, Track> = {
+  // sunny, bouncy, marimba-ish
   0: {
-    bpm: 112, root: 60, lead: 'triangle', drive: 1,
-    chords: [[0, false], [7, false], [9, true], [5, false]],
+    bpm: 116, swing: 0.1, root: 60, lead: 'pluck', pad: 'triangle', padCut: 1400, bassWave: 'triangle',
+    chords: [[0, false, false], [7, false, false], [9, true, false], [5, false, true]],
     melody: [
       16, _, 19, _, 24, _, 19, 16, 14, _, 16, _, 19, _, _, _,
       14, _, 19, _, 23, _, 19, 14, 11, _, 14, _, 19, _, _, _,
       12, _, 16, _, 21, _, 16, 12, 16, _, 19, 21, _, 19, _, _,
       17, _, 21, _, 24, _, 21, 17, 19, _, 17, 16, 14, _, 12, _,
     ],
+    bass: R(1, 0, 0, 2, 0, 0, 3, 0, 1, 0, 0, 2, 0, 3, 0, 0),
+    arp: [0, _, 1, _, 2, _, 1, _, 0, _, 1, _, 2, _, 3, _],
+    kick: R(1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0),
+    snare: R(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1),
+    hat: R(1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0),
+    perc: R(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0),
   },
+  // hot, hypnotic, phrygian-dominant, hand drums
   1: {
-    bpm: 104, root: 57, lead: 'square', drive: 1,
-    chords: [[0, false], [1, false], [0, false], [-2, true]],
+    bpm: 104, swing: 0.06, root: 57, lead: 'flute', pad: 'sawtooth', padCut: 900, bassWave: 'sawtooth',
+    chords: [[0, false, false], [1, false, false], [0, false, false], [-2, true, false]],
     melody: [
       12, _, 13, 16, _, 13, 12, _, 19, _, 17, 16, _, _, 13, _,
       13, _, 17, 20, _, 17, 13, _, 20, _, 17, 16, 13, _, _, _,
       12, 16, 19, _, 24, _, 19, 16, 17, _, 16, 13, 12, _, _, _,
       10, _, 13, 17, _, 13, 10, _, 13, 12, 10, _, 12, _, _, _,
     ],
+    bass: R(1, 0, 0, 1, 0, 0, 3, 0, 1, 0, 1, 0, 0, 2, 0, 0),
+    arp: [0, 1, _, 2, 1, _, 0, _, 3, _, 2, 1, _, 2, _, _],
+    kick: R(1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0),
+    snare: R(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0),
+    hat: R(1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0),
+    perc: R(0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1),
   },
+  // slow, glassy, spacious
   2: {
-    bpm: 92, root: 62, lead: 'sine', drive: 0.5,
-    chords: [[0, true], [-4, false], [3, false], [-2, false]],
+    bpm: 88, swing: 0, root: 62, lead: 'bell', pad: 'sine', padCut: 2000, bassWave: 'sine',
+    chords: [[0, true, true], [-4, false, false], [3, false, false], [-2, false, true]],
     melody: [
       19, _, _, 24, _, _, 22, _, 19, _, _, _, 15, _, 17, _,
       20, _, _, 24, _, _, 20, _, 15, _, _, _, 12, _, _, _,
       22, _, _, 27, _, _, 26, _, 22, _, _, _, 19, _, 22, _,
       22, _, 17, _, 14, _, 17, _, 22, _, _, _, 21, _, _, _,
     ],
+    bass: R(1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 2, 0),
+    arp: [0, _, 2, _, 1, _, 3, _, 2, _, 1, _, 2, _, 0, _],
+    kick: R(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    snare: R(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+    hat: R(0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0),
+    perc: R(0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
   },
+  // heavy and driving
   3: {
-    bpm: 126, root: 52, lead: 'sawtooth', drive: 1.3,
-    chords: [[0, true], [0, true], [-4, false], [-2, false]],
+    bpm: 128, swing: 0, root: 52, lead: 'saw', pad: 'sawtooth', padCut: 700, bassWave: 'sawtooth',
+    chords: [[0, true, false], [0, true, false], [-4, false, false], [-2, false, false]],
     melody: [
       12, _, 12, 15, _, 12, 18, _, 19, _, 18, 15, 12, _, _, _,
       24, _, 22, _, 19, 18, 15, _, 12, 15, 19, _, 18, _, _, _,
       20, _, 15, _, 20, 24, _, 20, 15, _, 20, _, 22, _, _, _,
       22, _, 17, _, 22, 26, _, 22, 23, _, 22, _, 19, _, _, _,
     ],
+    bass: R(1, 0, 1, 1, 0, 1, 0, 2, 1, 0, 1, 1, 0, 3, 0, 2),
+    arp: [0, 2, 1, 2, 0, 2, 1, 3, 0, 2, 1, 2, 0, 3, 2, 1],
+    kick: R(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0),
+    snare: R(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0),
+    hat: R(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+    perc: R(0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0),
   },
+  // boss: fast, epic, relentless
   boss: {
-    bpm: 152, root: 50, lead: 'square', drive: 1.6,
-    chords: [[0, true], [1, false], [0, true], [-2, false]],
+    bpm: 150, swing: 0, root: 50, lead: 'square', pad: 'sawtooth', padCut: 1200, bassWave: 'sawtooth',
+    chords: [[0, true, false], [1, false, false], [0, true, false], [-2, false, false]],
     melody: [
       24, 24, _, 24, 27, _, 24, _, 31, _, 30, _, 27, _, 24, _,
       25, 25, _, 25, 29, _, 25, _, 32, _, 29, _, 25, _, _, _,
       24, 24, _, 24, 27, _, 31, _, 36, _, 31, _, 27, _, 31, _,
       22, _, 26, _, 29, _, 34, _, 32, 31, 29, 27, 26, 24, 23, _,
     ],
+    bass: R(1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 3, 0, 2, 0),
+    arp: [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 1, 2, 3],
+    kick: R(1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0),
+    snare: R(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1),
+    hat: R(1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1),
+    perc: R(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
   },
 };
 
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
-/** Look-ahead step sequencer. Has its own gain so it can be muted apart from effects. */
+interface NoteOpts {
+  attack?: number;
+  cutoff?: number;
+  cutoffEnd?: number;
+  detune?: number;
+  bus: AudioNode;
+  q?: number;
+}
+
 class Music {
   muted = getMusicMuted();
   private out: GainNode | null = null;
   private noise: AudioBuffer | null = null;
+  private buses!: { lead: GainNode; arp: GainNode; pad: GainNode; bass: GainNode; drums: GainNode; delay: GainNode };
   private timer = 0;
   private step = 0;
   private next = 0;
   private theme: ThemeId = 0;
+  private intensity = 0;
+  private level = 0.5;
+  private dl: DelayNode | null = null;
 
   setTheme(t: ThemeId) {
     if (t === this.theme) return;
     this.theme = t;
     this.step = 0;
+    this.syncDelay();
+  }
+
+  /** Echo repeats on a dotted eighth, locked to the track's tempo. */
+  private syncDelay() {
+    if (this.dl) this.dl.delayTime.value = (60 / TRACKS[this.theme].bpm) * 0.75;
+  }
+
+  /** 0 = exploring, 1 = fighting, 2 = boss / hype. */
+  setIntensity(i: number) {
+    if (i === this.intensity) return;
+    this.intensity = i;
+    this.applyLayers();
+  }
+
+  /** Quick dip (boss kill, death) before the music swells back. */
+  duck(seconds: number) {
+    const ctx = synth.ctx;
+    if (!ctx || !this.out || this.muted) return;
+    const t = ctx.currentTime;
+    this.out.gain.cancelScheduledValues(t);
+    this.out.gain.setTargetAtTime(this.level * 0.12, t, 0.03);
+    this.out.gain.setTargetAtTime(this.level, t + seconds, 0.5);
+  }
+
+  private applyLayers() {
+    const ctx = synth.ctx;
+    if (!ctx || !this.buses) return;
+    const i = this.intensity;
+    const t = ctx.currentTime;
+    const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, t, 0.35);
+    set(this.buses.pad, 0.9);
+    set(this.buses.bass, i === 0 ? 0.7 : 0.95);
+    set(this.buses.arp, i === 0 ? 0.75 : 1);
+    set(this.buses.lead, i === 0 ? 0.55 : 1);
+    set(this.buses.drums, i === 0 ? 0.28 : i === 1 ? 0.85 : 1.1);
   }
 
   start() {
@@ -194,8 +303,40 @@ class Music {
       this.noise = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const mk = () => {
+        const g = ctx.createGain();
+        g.connect(this.out!);
+        return g;
+      };
+      // tempo-synced echo for lead + arp
+      const delay = ctx.createGain();
+      const dl = ctx.createDelay(1);
+      const fb = ctx.createGain();
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2400;
+      fb.gain.value = 0.34;
+      delay.connect(dl);
+      dl.connect(lp).connect(fb).connect(dl);
+      lp.connect(this.out);
+      this.dl = dl;
+      this.syncDelay();
+      this.buses = { lead: mk(), arp: mk(), pad: mk(), bass: mk(), drums: mk(), delay };
+      for (const k of ['lead', 'arp'] as const) {
+        const s = ctx.createGain();
+        s.gain.value = k === 'lead' ? 0.3 : 0.4;
+        this.buses[k].connect(s).connect(delay);
+      }
+      // shared room reverb
+      if (synth.sendBus) for (const k of ['lead', 'arp', 'pad'] as const) {
+        const s = ctx.createGain();
+        s.gain.value = k === 'pad' ? 0.5 : 0.35;
+        this.buses[k].connect(s).connect(synth.sendBus);
+      }
+      this.applyLayers();
     }
-    this.out.gain.value = this.muted ? 0 : 0.32;
+    this.out.gain.cancelScheduledValues(ctx.currentTime);
+    this.out.gain.value = this.muted ? 0 : this.level;
     this.next = ctx.currentTime + 0.05;
     this.timer = window.setInterval(() => this.schedule(), 30);
   }
@@ -213,7 +354,7 @@ class Music {
   setMuted(m: boolean) {
     this.muted = m;
     setMusicMuted(m);
-    if (this.out) this.out.gain.value = m ? 0 : 0.32;
+    if (this.out) this.out.gain.value = m ? 0 : this.level;
   }
 
   private schedule() {
@@ -224,55 +365,148 @@ class Music {
     while (this.next < ctx.currentTime + 0.18) {
       const tr = TRACKS[this.theme];
       const len = 60 / tr.bpm / 4;
-      if (!this.muted) this.playStep(tr, this.step % 64, this.next, len);
+      const swing = this.step % 2 ? tr.swing * len : 0;
+      if (!this.muted) this.playStep(tr, this.step % 128, this.next + swing, len);
       this.step++;
       this.next += len;
     }
   }
 
   private playStep(tr: Track, s: number, t: number, len: number) {
-    const [chord, minor] = tr.chords[Math.floor(s / 16)];
+    const bar = Math.floor(s / 16);
     const beat = s % 16;
-    const note = tr.melody[s];
-    if (note !== null) this.voice(tr.lead, midi(tr.root + note), t, len * 2.2, tr.lead === 'sine' || tr.lead === 'triangle' ? 0.22 : 0.09);
-    // bouncing bass
-    if (beat % 4 === 0) this.voice('triangle', midi(tr.root - 24 + chord + (beat % 8 === 4 ? 7 : 0)), t, len * 3, 0.38);
-    // off-beat chord stabs
-    if (beat % 4 === 2) for (const i of [0, minor ? 3 : 4, 7]) this.voice('triangle', midi(tr.root - 12 + chord + i), t, len * 1.4, 0.07);
-    // drums
-    if (beat === 0 || beat === 8 || (tr.drive > 1.2 && beat === 10)) this.kick(t, 0.45 * Math.min(1, tr.drive));
-    if (beat === 4 || beat === 12) this.hat(t, 0.1, 0.16 * tr.drive, 1800);
-    if (beat % 2 === 0) this.hat(t, 0.03, 0.05 * tr.drive, 7000);
+    const [chord, minor, seventh] = tr.chords[bar % 4];
+    const second = bar >= 4; // B section
+    const tones = [0, minor ? 3 : 4, 7, seventh ? (minor ? 10 : 11) : 12];
+    const hot = this.intensity > 0;
+
+    // --- pad: one slow chord per bar
+    if (beat === 0) {
+      for (const [i, iv] of tones.entries()) {
+        this.note(tr.pad, midi(tr.root - 12 + chord + iv), t, len * 16.5, 0.05, { bus: this.buses.pad, attack: 0.35, cutoff: tr.padCut * (second ? 1.4 : 1), detune: i % 2 ? 7 : -7 });
+      }
+    }
+
+    // --- bass
+    const b = tr.bass[beat];
+    if (b) {
+      const f = midi(tr.root - 24 + chord + (b === 3 ? 7 : b === 2 ? 12 : 0));
+      this.note(tr.bassWave, f, t, len * (b === 1 ? 2.4 : 1.6), tr.bassWave === 'sine' ? 0.42 : 0.2, { bus: this.buses.bass, cutoff: 650, cutoffEnd: 220, attack: 0.004 });
+      this.note('sine', f, t, len * 2, 0.22, { bus: this.buses.bass });
+    }
+
+    // --- arp (plucked chord tones)
+    const ai = tr.arp[beat];
+    if (ai !== null) {
+      const oct = second && beat % 4 === 2 ? 24 : 12;
+      this.note(tr.lead === 'bell' ? 'sine' : 'triangle', midi(tr.root + chord + tones[ai] + oct), t, len * 2.2, 0.09, { bus: this.buses.arp, cutoff: 3200, cutoffEnd: 900, attack: 0.002 });
+    }
+
+    // --- lead melody
+    const m = tr.melody[s % 64];
+    if (m !== null && (hot || beat % 2 === 0 || this.intensity === 0)) this.lead(tr, midi(tr.root + m + (second ? 12 : 0)), t, len);
+
+    // --- drums
+    const dr = this.buses.drums;
+    if (tr.kick[beat]) this.kick(t, hot ? 0.55 : 0.32, dr);
+    if (hot && tr.snare[beat]) this.snare(t, 0.34, dr);
+    if (this.theme === 'boss' && beat === 0 && bar % 2 === 0) this.stab(tr, chord, minor, t, len);
+    if (tr.hat[beat]) this.hat(t, beat % 4 === 2 ? 0.09 : 0.035, 0.05 + (hot ? 0.04 : 0), beat % 4 === 2 ? 7500 : 9000, dr);
+    if (tr.perc[beat] && (hot || this.theme === 1)) this.tom(t, midi(tr.root - 12 + (beat % 3) * 3), 0.2, dr);
+    if (hot && second && beat === 15) this.hat(t, 0.16, 0.1, 6500, dr); // open hat into the next bar
   }
 
-  private voice(type: OscillatorType, f: number, t: number, dur: number, vol: number) {
+  private lead(tr: Track, f: number, t: number, len: number) {
+    const bus = this.buses.lead;
+    switch (tr.lead) {
+      case 'pluck':
+        this.note('triangle', f, t, len * 2.4, 0.2, { bus, cutoff: 4200, cutoffEnd: 1000, attack: 0.003 });
+        this.note('sine', f * 2, t, len * 1.2, 0.06, { bus });
+        break;
+      case 'bell':
+        this.note('sine', f, t, len * 6, 0.2, { bus, attack: 0.004 });
+        this.note('sine', f * 2.76, t, len * 3, 0.06, { bus });
+        this.note('sine', f * 5.4, t, len * 1.5, 0.025, { bus });
+        break;
+      case 'flute':
+        this.note('triangle', f, t, len * 2.8, 0.2, { bus, attack: 0.03, cutoff: 2600, detune: 5 });
+        this.note('sine', f * 2, t, len * 2, 0.05, { bus, attack: 0.05 });
+        break;
+      case 'saw':
+        this.note('sawtooth', f, t, len * 2, 0.09, { bus, cutoff: 3000, cutoffEnd: 900, detune: 9, attack: 0.004 });
+        this.note('square', f / 2, t, len * 2, 0.07, { bus, cutoff: 1200 });
+        break;
+      case 'square':
+        this.note('square', f, t, len * 2, 0.08, { bus, cutoff: 3400, cutoffEnd: 1400, attack: 0.003 });
+        this.note('sawtooth', f * 1.006, t, len * 2, 0.06, { bus, cutoff: 2800 });
+        break;
+    }
+  }
+
+  private stab(tr: Track, chord: number, minor: boolean, t: number, len: number) {
+    for (const iv of [0, minor ? 3 : 4, 7, 12]) this.note('sawtooth', midi(tr.root + chord + iv), t, len * 3, 0.07, { bus: this.buses.lead, cutoff: 2400, cutoffEnd: 600, attack: 0.002 });
+  }
+
+  /** One synth voice: oscillator → low-pass (with a sweep) → envelope → bus. */
+  private note(type: OscillatorType, f: number, t: number, dur: number, vol: number, o: NoteOpts) {
     const ctx = synth.ctx!;
-    const o = ctx.createOscillator();
+    const osc = ctx.createOscillator();
     const g = ctx.createGain();
-    o.type = type;
-    o.frequency.value = f;
+    osc.type = type;
+    osc.frequency.value = f;
+    if (o.detune) osc.detune.value = o.detune;
+    let node: AudioNode = osc;
+    if (o.cutoff) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = o.q ?? 0.7;
+      lp.frequency.setValueAtTime(o.cutoff, t);
+      if (o.cutoffEnd) lp.frequency.exponentialRampToValueAtTime(o.cutoffEnd, t + dur);
+      osc.connect(lp);
+      node = lp;
+    }
+    const a = o.attack ?? 0.008;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(vol, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.out!);
-    o.start(t);
-    o.stop(t + dur + 0.02);
+    node.connect(g).connect(o.bus);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
   }
 
-  private kick(t: number, vol: number) {
+  private kick(t: number, vol: number, bus: AudioNode) {
     const ctx = synth.ctx!;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.frequency.setValueAtTime(140, t);
-    o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+    o.frequency.setValueAtTime(170, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.11);
     g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-    o.connect(g).connect(this.out!);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g).connect(bus);
     o.start(t);
-    o.stop(t + 0.16);
+    o.stop(t + 0.22);
+    this.hat(t, 0.012, vol * 0.2, 3000, bus); // click
   }
 
-  private hat(t: number, dur: number, vol: number, freq: number) {
+  private snare(t: number, vol: number, bus: AudioNode) {
+    this.hat(t, 0.16, vol * 0.7, 1800, bus);
+    this.note('triangle', 190, t, 0.1, vol * 0.45, { bus, attack: 0.001 });
+  }
+
+  private tom(t: number, f: number, vol: number, bus: AudioNode) {
+    const ctx = synth.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.setValueAtTime(f * 1.5, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g).connect(bus);
+    o.start(t);
+    o.stop(t + 0.25);
+  }
+
+  private hat(t: number, dur: number, vol: number, freq: number, bus: AudioNode) {
     const ctx = synth.ctx!;
     const s = ctx.createBufferSource();
     const f = ctx.createBiquadFilter();
@@ -282,8 +516,8 @@ class Music {
     f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f).connect(g).connect(this.out!);
-    s.start(t);
+    s.connect(f).connect(g).connect(bus);
+    s.start(t, Math.random() * 0.3);
     s.stop(t + dur + 0.01);
   }
 }
