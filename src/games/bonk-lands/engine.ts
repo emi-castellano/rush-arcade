@@ -215,6 +215,8 @@ function loadSave(): SaveData | null {
 }
 
 const w_color = (id: WeaponId) => WEAPONS[id].color;
+/** How far a tree or rock can be hit from: wider than its trunk, because canopies and boulders are big. */
+const hitR = (q: { type: 'tree' | 'rock'; r: number }) => q.r + (q.type === 'tree' ? 16 : 8);
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 export const fmtReward = (r: Reward) => (r.kind === 'regen' ? `+${r.amount.toFixed(2)}/s` : `+${r.amount}`);
@@ -764,7 +766,8 @@ export class BonkEngine {
 
   private autoAim(range: number): number | null {
     const p = this.player;
-    const reach = Math.max(range * 1.15, 90);
+    // melee swings only start once the target is genuinely in reach; no wasted whiffs
+    const reach = range > 150 ? range * 1.15 : range + 8;
     let best: number | null = null;
     let bestD = Infinity;
     const consider = (x: number, y: number, r: number, bias: number) => {
@@ -775,7 +778,7 @@ export class BonkEngine {
       }
     };
     for (const e of this.enemies) if (!e.dead) consider(e.x, e.y, e.r, 0);
-    for (const q of this.resources) if (!q.dead) consider(q.x, q.y, q.r, 60);
+    for (const q of this.resources) if (!q.dead) consider(q.x, q.y, hitR(q), 25);
     return best;
   }
 
@@ -832,7 +835,7 @@ export class BonkEngine {
       }
     }
     for (const q of this.resources) {
-      if (!q.dead && inArc(q.x, q.y, q.r)) {
+      if (!q.dead && inArc(q.x, q.y, hitR(q))) {
         this.hurtResource(q, dmg, crit);
         landed = true;
       }
@@ -1368,7 +1371,7 @@ export class BonkEngine {
         if (q.kind === 'plunger') return false;
       }
       for (const r of this.resources) {
-        if (r.dead || q.hit.has(r) || dist(q.x, q.y, r.x, r.y) > q.r + r.r) continue;
+        if (r.dead || q.hit.has(r) || dist(q.x, q.y, r.x, r.y) > q.r + hitR(r)) continue;
         if (q.kind === 'taco') {
           this.explode(q);
           return false;

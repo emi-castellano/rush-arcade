@@ -450,25 +450,23 @@ export class Renderer {
       this.label(g, q.x, q.y, dpr);
       const total = RESPAWN[q.type];
       const frac = Math.max(0, Math.min(1, 1 - q.dead / total));
-      const cy2 = q.y - (q.type === 'tree' ? 38 : 26) * K - 10;
-      const R = 30;
-      g.globalAlpha = 0.25 + Math.sin(e.time * 4 + q.x) * 0.1;
-      oval(g, q.x, cy2, R + 9, R + 9, q.type === 'tree' ? '#7ee081' : '#c3cad8', 0);
+      const cy2 = q.y - (q.type === 'tree' ? 30 : 20) * K - 8;
+      const R = 15;
+      g.globalAlpha = 0.22 + Math.sin(e.time * 4 + q.x) * 0.08;
+      oval(g, q.x, cy2, R + 4, R + 4, q.type === 'tree' ? '#7ee081' : '#c3cad8', 0);
       g.globalAlpha = 1;
-      oval(g, q.x, cy2, R, R, 'rgba(30,18,40,0.82)', 3);
+      oval(g, q.x, cy2, R, R, 'rgba(30,18,40,0.82)', 2);
       g.lineCap = 'round';
-      g.lineWidth = 8;
+      g.lineWidth = 4;
       g.strokeStyle = 'rgba(255,255,255,0.18)';
       g.beginPath();
-      g.arc(q.x, cy2, R - 7, 0, TAU);
+      g.arc(q.x, cy2, R - 3.5, 0, TAU);
       g.stroke();
       g.strokeStyle = q.type === 'tree' ? '#62e06b' : '#ffd23f';
       g.beginPath();
-      g.arc(q.x, cy2, R - 7, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
+      g.arc(q.x, cy2, R - 3.5, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
       g.stroke();
-      const tip = -Math.PI / 2 + TAU * frac;
-      oval(g, q.x + Math.cos(tip) * (R - 7), cy2 + Math.sin(tip) * (R - 7), 5, 5, '#fff', 0);
-      outlined(g, `${Math.ceil(q.dead)}`, q.x, cy2 + 1, 22, '#fff');
+      outlined(g, `${Math.ceil(q.dead)}`, q.x, cy2 + 0.5, 12, '#fff');
     }
     for (const f of e.floaters) {
       this.label(g, f.x, f.y, dpr);
