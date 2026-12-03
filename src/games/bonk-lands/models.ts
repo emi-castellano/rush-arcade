@@ -89,6 +89,18 @@ export interface Pose {
   windup: number;
 }
 
+/** Eases a 0/1 flag over a few frames so animation never pops. */
+function smoother(rate = 12) {
+  let v = 0;
+  let last = 0;
+  return (t: number, on: boolean) => {
+    const dt = Math.max(0, Math.min(0.1, t - last));
+    last = t;
+    v += ((on ? 1 : 0) - v) * Math.min(1, dt * rate);
+    return v;
+  };
+}
+
 export interface Rig {
   root: THREE.Group;
   mats: THREE.MeshStandardMaterial[];
@@ -176,6 +188,7 @@ export function buildHero(): Rig & { setWeapon(id: WeaponId): void; weaponId: We
   const body = new THREE.Group();
   root.add(body);
   const skin = '#f5c59a';
+  const mv = smoother();
   const legL = new THREE.Group();
   const legR = new THREE.Group();
   legL.position.set(0, 14, -6);
@@ -204,7 +217,7 @@ export function buildHero(): Rig & { setWeapon(id: WeaponId): void; weaponId: We
   for (const z of [-1, 1]) sph(head, '#5b3a22', [13, -6.5, z * 4.4], [3.4, 2.6, 6]);
   // propeller cap
   sph(head, '#3a8dde', [0, 9, 0], [14.5, 9, 14.5]);
-  box(head, '#ffd23f', [0, 8, 0], [29.5, 2.4, 29.5], { noCast: true });
+  cyl(head, '#ffd23f', [0, 7, 0], [14.9, 2.6, 14.9], { noCast: true });
   cyl(head, '#444', [0, 19, 0], [1.2, 5, 1.2]);
   const prop = new THREE.Group();
   prop.position.y = 21.5;
@@ -242,7 +255,7 @@ export function buildHero(): Rig & { setWeapon(id: WeaponId): void; weaponId: We
     },
     update(t: number, p: Pose & { weaponArc?: number; ranged?: boolean }) {
       const sw = Math.sin(p.walk * 11);
-      const k = p.moving ? 1 : 0;
+      const k = mv(t, p.moving);
       legL.rotation.z = sw * 0.7 * k;
       legR.rotation.z = -sw * 0.7 * k;
       body.position.y = Math.abs(sw) * 3 * k + Math.sin(t * 2.4) * 0.5;
@@ -278,6 +291,7 @@ export function buildGoblin(opts: { skin: string; cloth: string; ranged: boolean
   const skin = opts.treasure ? '#ffd23f' : opts.skin;
   const cloth = opts.treasure ? '#e0a21a' : opts.cloth;
   const rich: PartOpts = opts.treasure ? { metal: 0.7, rough: 0.3, emissive: '#7a5200', ei: 0.6 } : {};
+  const mv = smoother();
   const legL = new THREE.Group();
   const legR = new THREE.Group();
   legL.position.set(0, 12, -5);
@@ -339,7 +353,7 @@ export function buildGoblin(opts: { skin: string; cloth: string; ranged: boolean
     root, mats: collectMats(root), top: opts.special ? 76 : 52,
     update(t, p) {
       const sw = Math.sin(p.walk * 11);
-      const k = p.moving ? 1 : 0;
+      const k = mv(t, p.moving);
       legL.rotation.z = sw * 0.8 * k;
       legR.rotation.z = -sw * 0.8 * k;
       body.position.y = Math.abs(sw) * 2.5 * k + Math.sin(t * 3 + root.id) * 0.6;
@@ -358,6 +372,7 @@ export function buildBoss(area: number): Rig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
+  const mv = smoother();
   const arms: THREE.Group[] = [];
   const legs: THREE.Group[] = [];
   const legPair = (c: string, shoe: string, x = 0, w = 15) => {
@@ -527,7 +542,7 @@ export function buildBoss(area: number): Rig {
     root, mats: collectMats(root), top: 160,
     update(t, p) {
       const sw = Math.sin(p.walk * 8);
-      const k = p.moving ? 1 : 0;
+      const k = mv(t, p.moving);
       legs.forEach((l, i) => (l.rotation.z = (i ? -1 : 1) * sw * 0.45 * k));
       body.position.y = Math.abs(sw) * 4 * k + Math.sin(t * 2) * 1.2;
       const wind = p.windup > 0;

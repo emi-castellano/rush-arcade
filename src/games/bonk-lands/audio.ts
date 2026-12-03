@@ -5,23 +5,46 @@ import type { WeaponId } from './config';
 const jitter = (f: number) => f * (0.95 + Math.random() * 0.1);
 const T = synth.tone.bind(synth);
 const N = synth.burst.bind(synth);
-/** Soft pitched "pop": sine body + a quiet harmonic, so hits feel round rather than buzzy. */
-const pop = (f: number, vol = 0.22, dur = 0.12) => {
-  T('sine', f, dur, vol, f * 0.55);
-  T('triangle', f * 2, dur * 0.6, vol * 0.25, f);
+const semi = (base: number, s: number) => base * Math.pow(2, s / 12);
+
+// ---- a warm "wood, marimba and cartoon" palette: no raw beeps ----
+/** Marimba / kalimba note: round body plus a short, bright overtone. */
+const bell = (f: number, dur = 0.35, vol = 0.12, delay = 0) => {
+  T('sine', f, dur, vol, undefined, delay, 0.002);
+  T('sine', f * 3.99, dur * 0.22, vol * 0.4, undefined, delay, 0.001);
+  T('sine', f * 9.2, dur * 0.08, vol * 0.12, undefined, delay, 0.001);
 };
+/** Glassy sparkle for rewards. */
+const glint = (f: number, vol = 0.07, delay = 0) => {
+  T('sine', f, 0.5, vol, undefined, delay, 0.002);
+  T('sine', f * 2.01, 0.35, vol * 0.5, undefined, delay, 0.002);
+  T('triangle', f * 3.02, 0.12, vol * 0.25, undefined, delay, 0.001);
+};
+/** Low body thump (a soft kick). */
+const thump = (f = 140, dur = 0.16, vol = 0.3, delay = 0) => {
+  T('sine', f, dur, vol, f * 0.35, delay, 0.002);
+  T('triangle', f * 1.8, dur * 0.4, vol * 0.25, f * 0.6, delay, 0.001);
+};
+/** Dry wooden "tok". */
+const tok = (f = 520, vol = 0.2, delay = 0) => {
+  T('sine', f, 0.07, vol, f * 0.55, delay, 0.001);
+  T('triangle', f * 2.3, 0.04, vol * 0.4, f, delay, 0.001);
+  N(0.025, vol * 0.8, f * 4, 0.7, delay, 'highpass', f * 2);
+};
+/** Soft whoosh that rises or falls. */
+const whoosh = (dur: number, vol: number, from: number, to: number, delay = 0) => N(dur, vol, from, 0.8, delay, 'bandpass', to);
 const scale = [0, 2, 4, 7, 9, 12];
 
 const SWING: Record<WeaponId, () => void> = {
-  chicken: () => { T('triangle', jitter(700), 0.1, 0.07, 1300); T('sine', jitter(1400), 0.06, 0.03, 900, 0.05); },
-  pan: () => { N(0.12, 0.1, 600, 1, 0, 'lowpass', 250); T('sine', 130, 0.1, 0.1, 80); },
-  baguette: () => N(0.13, 0.1, 1800, 0.8, 0, 'bandpass', 700),
-  banana: () => { T('sine', 400, 0.22, 0.07, 800); T('sine', 800, 0.22, 0.05, 400, 0.2); },
-  trout: () => { N(0.14, 0.12, 800, 0.7, 0, 'lowpass', 250); T('sine', 170, 0.1, 0.08, 90); },
-  plunger: () => { T('sine', 200, 0.1, 0.16, 520); N(0.05, 0.08, 2200, 1); },
-  hammer: () => { N(0.18, 0.12, 500, 0.8, 0, 'lowpass', 160); T('sine', 110, 0.16, 0.14, 55); },
-  disco: () => { T('triangle', jitter(660), 0.12, 0.06, 1400); T('sine', jitter(1320), 0.14, 0.04, 2200); },
-  taco: () => { N(0.25, 0.25, 700, 0.6, 0, 'lowpass', 120); T('sine', 140, 0.2, 0.2, 50); },
+  chicken: () => { T('sine', jitter(900), 0.11, 0.07, 1500); T('triangle', jitter(1350), 0.07, 0.03, 2100, 0.03); whoosh(0.1, 0.04, 800, 2200); },
+  pan: () => { whoosh(0.16, 0.09, 300, 900); thump(120, 0.12, 0.08); },
+  baguette: () => whoosh(0.15, 0.11, 600, 2600),
+  banana: () => { whoosh(0.28, 0.07, 500, 1600); T('sine', 520, 0.25, 0.05, 900, 0.0); },
+  trout: () => { whoosh(0.17, 0.1, 250, 700); T('sine', 200, 0.1, 0.08, 110); },
+  plunger: () => { T('sine', 260, 0.09, 0.15, 620); whoosh(0.07, 0.07, 1800, 3200); },
+  hammer: () => { whoosh(0.22, 0.12, 200, 500); thump(90, 0.2, 0.14); },
+  disco: () => { whoosh(0.12, 0.08, 1000, 4000); glint(1320, 0.05); },
+  taco: () => { thump(110, 0.25, 0.28); whoosh(0.3, 0.12, 300, 1400); },
 };
 
 export const sfx = {
@@ -31,83 +54,79 @@ export const sfx = {
   setMuted: (m: boolean) => synth.setMuted(m),
 
   swing: (w: WeaponId) => SWING[w](),
-  step: () => N(0.04, 0.025, 380 + Math.random() * 200, 0.8, 0, 'lowpass', 200),
-  chop: () => {
-    N(0.06, 0.18, jitter(1100), 1.5, 0, 'bandpass', 500);
-    T('sine', jitter(190), 0.12, 0.2, 90);
-    T('triangle', jitter(380), 0.05, 0.06, 200);
-  },
+  step: () => N(0.05, 0.03, 300 + Math.random() * 140, 0.8, 0, 'lowpass', 120),
+  chop: () => { tok(jitter(330), 0.26); N(0.09, 0.12, 900, 1, 0.01, 'bandpass', 400); thump(160, 0.1, 0.14); },
   mine: () => {
-    T('sine', jitter(1500), 0.12, 0.09, 1100);
-    T('sine', jitter(2250), 0.18, 0.05);
-    N(0.04, 0.12, 3000, 2);
+    T('sine', jitter(1900), 0.22, 0.1, undefined, 0, 0.001);
+    T('sine', jitter(1900) * 2.76, 0.12, 0.06, undefined, 0, 0.001);
+    T('sine', jitter(1900) * 5.4, 0.06, 0.03, undefined, 0, 0.001);
+    thump(190, 0.08, 0.12);
+    N(0.04, 0.1, 3500, 1, 0, 'highpass', 2000);
   },
   treeFall: () => {
-    T('sine', 170, 0.45, 0.14, 55);
-    N(0.4, 0.18, 900, 0.6, 0.12, 'lowpass', 150);
-    [0, 0.05, 0.1].forEach((d) => N(0.06, 0.08, jitter(2500), 1, d));
+    whoosh(0.45, 0.1, 500, 140);
+    thump(100, 0.5, 0.26, 0.18);
+    [0.2, 0.3, 0.38].forEach((d, i) => tok(260 - i * 30, 0.12, d));
+    N(0.4, 0.14, 1500, 0.8, 0.2, 'lowpass', 300);
   },
   rockBreak: () => {
-    N(0.3, 0.3, 1500, 0.6, 0, 'lowpass', 120);
-    T('sine', 90, 0.3, 0.22, 40);
-    [0.06, 0.12, 0.19].forEach((d) => N(0.05, 0.1, jitter(2200), 2, d));
+    thump(85, 0.35, 0.3);
+    N(0.3, 0.26, 1800, 0.7, 0, 'lowpass', 200);
+    [0.05, 0.11, 0.18, 0.24].forEach((d) => { T('sine', jitter(2600), 0.07, 0.06, undefined, d, 0.001); N(0.03, 0.08, 3600, 1, d, 'highpass', 2400); });
   },
   hit: (crit = false) => {
-    N(0.06, 0.22, jitter(1200), 1, 0, 'lowpass', 500);
-    pop(jitter(crit ? 300 : 240), crit ? 0.3 : 0.2, 0.1);
-    if (crit) { T('triangle', 1568, 0.18, 0.1, 2400); T('sine', 2093, 0.3, 0.07, undefined, 0.04); }
+    tok(jitter(crit ? 420 : 340), crit ? 0.3 : 0.24);
+    thump(jitter(crit ? 150 : 120), 0.12, crit ? 0.26 : 0.18);
+    if (crit) { glint(1568, 0.09); glint(2349, 0.06, 0.05); N(0.08, 0.1, 5000, 1, 0, 'highpass', 3000); }
   },
-  pickup: (i: number, rare = false) => T(rare ? 'triangle' : 'sine', 880 * Math.pow(2, scale[i % scale.length] / 12), 0.12, 0.09, undefined, 0, 0.002),
-  quest: () => [0, 4, 7, 12, 16].forEach((s, i) => { T('triangle', 523 * Math.pow(2, s / 12), 0.3, 0.12, undefined, i * 0.07); T('sine', 1046 * Math.pow(2, s / 12), 0.35, 0.05, undefined, i * 0.07); }),
-  treasure: () => [0, 4, 7, 12, 16, 19].forEach((s, i) => T('sine', 1568 * Math.pow(2, s / 12), 0.3, 0.07, undefined, i * 0.055)),
-  jackpot: () => { for (let i = 0; i < 14; i++) T('triangle', 880 * Math.pow(2, scale[i % scale.length] / 12 + Math.floor(i / 6)), 0.16, 0.08, undefined, i * 0.045); N(0.4, 0.15, 5000, 1, 0.05); },
-  heal: () => [0, 7, 12].forEach((s, i) => T('sine', 659 * Math.pow(2, s / 12), 0.5, 0.05, undefined, i * 0.09)),
-  heartbeat: () => { T('sine', 70, 0.14, 0.3, 45); T('sine', 62, 0.16, 0.24, 40, 0.16); },
-  combo: (tier: number) => [0, 4, 7, 12].slice(0, 2 + Math.min(2, tier)).forEach((s, i) => T('triangle', 523 * Math.pow(2, (s + tier) / 12), 0.28, 0.12, undefined, i * 0.07)),
-  bong: () => {
-    T('sine', 392, 0.5, 0.2, 385);
-    T('sine', 1180, 0.4, 0.07, 1160);
-    T('triangle', 196, 0.3, 0.1);
+  pickup: (i: number, rare = false) => {
+    const f = semi(784, scale[i % scale.length]);
+    bell(f, 0.22, 0.1);
+    if (rare) glint(f * 2, 0.05);
   },
+  quest: () => [0, 4, 7, 12, 16].forEach((s, i) => { bell(semi(523, s), 0.45, 0.12, i * 0.07); glint(semi(1046, s), 0.04, i * 0.07); }),
+  treasure: () => [0, 4, 7, 12, 16, 19].forEach((s, i) => glint(semi(1568, s), 0.07, i * 0.05)),
+  jackpot: () => { for (let i = 0; i < 14; i++) bell(semi(784, scale[i % scale.length] + 12 * Math.floor(i / 6)), 0.25, 0.1, i * 0.045); glint(2637, 0.08, 0.3); N(0.45, 0.12, 6000, 1, 0.05, 'highpass', 3500); },
+  heal: () => [0, 4, 7, 11].forEach((s, i) => bell(semi(659, s), 0.55, 0.07, i * 0.09)),
+  heartbeat: () => { thump(70, 0.16, 0.34); thump(62, 0.18, 0.26, 0.17); },
+  combo: (tier: number) => [0, 4, 7, 12].slice(0, 2 + Math.min(2, tier)).forEach((s, i) => bell(semi(523, s + tier), 0.3, 0.13, i * 0.06)),
+  bong: () => { T('sine', 392, 0.55, 0.2, 380); T('sine', 784, 0.45, 0.08, 770); T('sine', 1176, 0.3, 0.05); thump(100, 0.2, 0.2); },
   squeak: () => { T('sine', jitter(1300), 0.1, 0.07, 2100); T('sine', jitter(1950), 0.1, 0.03, 3000); },
-  splat: () => N(0.16, 0.2, 800, 0.8, 0, 'lowpass', 180),
-  boom: () => { N(0.5, 0.4, 1200, 0.5, 0, 'lowpass', 70); T('sine', 90, 0.5, 0.3, 28); },
-  hurt: () => { T('triangle', jitter(300), 0.18, 0.14, 140); N(0.08, 0.14, 700, 1, 0, 'lowpass', 300); },
-  enemyAlert: () => { T('triangle', 330, 0.09, 0.08, 480); T('triangle', 495, 0.12, 0.08, 660, 0.09); },
-  enemySwing: () => N(0.1, 0.09, 700, 0.8, 0, 'bandpass', 300),
-  enemyShoot: () => T('sine', 520, 0.15, 0.1, 230),
+  splat: () => { N(0.14, 0.22, 900, 0.8, 0, 'lowpass', 200); thump(110, 0.1, 0.15); },
+  boom: () => { thump(75, 0.6, 0.4); N(0.5, 0.35, 1400, 0.5, 0, 'lowpass', 70); },
+  hurt: () => { T('sine', jitter(330), 0.2, 0.16, 150); T('triangle', jitter(660), 0.1, 0.05, 300); thump(120, 0.12, 0.2); },
+  enemyAlert: () => { tok(560, 0.14); tok(760, 0.14, 0.09); },
+  enemySwing: () => whoosh(0.12, 0.08, 500, 1300),
+  enemyShoot: () => { T('sine', 480, 0.14, 0.1, 220); N(0.05, 0.06, 1500, 1); },
   enemyDie: () => {
-    T('triangle', jitter(480), 0.28, 0.1, 110);
-    T('sine', jitter(240), 0.3, 0.1, 60);
-    N(0.14, 0.12, 1800, 0.8, 0.05, 'lowpass', 400);
+    T('sine', jitter(520), 0.3, 0.12, 130);
+    T('triangle', jitter(1040), 0.14, 0.04, 260);
+    N(0.1, 0.16, 2400, 0.8, 0.03, 'bandpass', 600);
+    tok(300, 0.12, 0.05);
   },
-  reward: () => [0, 4, 7].forEach((s, i) => T('sine', 660 * Math.pow(2, s / 12), 0.2, 0.1, undefined, i * 0.06)),
-  rare: () => [0, 4, 7, 12, 16].forEach((s, i) => {
-    T('sine', 660 * Math.pow(2, s / 12), 0.25, 0.1, undefined, i * 0.06);
-    T('triangle', 1320 * Math.pow(2, s / 12), 0.2, 0.03, undefined, i * 0.06);
-  }),
-  newWeapon: () => [0, 4, 7, 12].forEach((s, i) => {
-    T('triangle', 523 * Math.pow(2, s / 12), 0.3, 0.1, undefined, i * 0.1);
-    T('sine', 1046 * Math.pow(2, s / 12), 0.3, 0.04, undefined, i * 0.1);
-  }),
+  reward: () => [0, 4, 7].forEach((s, i) => bell(semi(660, s), 0.3, 0.11, i * 0.06)),
+  rare: () => [0, 4, 7, 12, 16].forEach((s, i) => { bell(semi(660, s), 0.4, 0.11, i * 0.06); glint(semi(1320, s), 0.04, i * 0.06); }),
+  newWeapon: () => [0, 4, 7, 12].forEach((s, i) => { bell(semi(523, s), 0.5, 0.13, i * 0.1); glint(semi(1046, s), 0.04, i * 0.1); }),
   upgrade: () => {
-    T('sine', 220, 0.4, 0.08, 1320);
-    [0, 4, 7].forEach((s) => T('triangle', 1047 * Math.pow(2, s / 12), 0.4, 0.08, undefined, 0.38));
+    whoosh(0.4, 0.08, 300, 2600);
+    [0, 4, 7, 12].forEach((s, i) => bell(semi(1047, s), 0.5, 0.1, 0.34 + i * 0.05));
   },
   bossRoar: () => {
-    T('sawtooth', 100, 0.9, 0.1, 50);
-    T('sine', 70, 0.9, 0.2, 45);
-    N(0.8, 0.2, 500, 0.7, 0, 'lowpass', 120);
+    T('sawtooth', 90, 1, 0.09, 48);
+    T('sine', 62, 1, 0.24, 40);
+    N(0.95, 0.2, 260, 4, 0, 'bandpass', 110);
+    N(0.9, 0.12, 900, 3, 0.05, 'bandpass', 300);
   },
-  slam: () => { N(0.5, 0.4, 500, 0.6, 0, 'lowpass', 50); T('sine', 80, 0.5, 0.35, 28); },
+  slam: () => { thump(65, 0.55, 0.42); N(0.5, 0.35, 700, 0.6, 0, 'lowpass', 60); },
   unlock: () => {
-    N(1, 0.2, 300, 1, 0, 'lowpass', 80);
-    scale.forEach((s, i) => T('triangle', 392 * Math.pow(2, s / 12), 0.35, 0.1, undefined, 0.3 + i * 0.12));
+    thump(70, 0.7, 0.3);
+    N(1, 0.18, 400, 1, 0, 'lowpass', 90);
+    scale.forEach((s, i) => bell(semi(392, s), 0.5, 0.12, 0.3 + i * 0.12));
   },
-  die: () => [440, 349, 277, 196].forEach((f, i) => T('triangle', f, 0.4, 0.12, f * 0.9, i * 0.2)),
-  respawn: () => { T('sine', 300, 0.5, 0.12, 1200); T('triangle', 600, 0.6, 0.06, 1800, 0.1); },
-  select: () => { T('sine', 880, 0.06, 0.1, 1100); },
-  nope: () => T('triangle', 170, 0.16, 0.1, 110),
+  die: () => [392, 330, 262, 196].forEach((f, i) => { T('sine', f, 0.45, 0.16, f * 0.86, i * 0.22); T('triangle', f * 2, 0.3, 0.04, f * 1.7, i * 0.22); }),
+  respawn: () => { whoosh(0.5, 0.08, 300, 2500); [0, 7, 12].forEach((s, i) => bell(semi(523, s), 0.5, 0.1, 0.15 + i * 0.08)); },
+  select: () => tok(740, 0.14),
+  nope: () => { T('sine', 200, 0.16, 0.1, 120); tok(160, 0.1); },
 };
 
 // ---------------------------------------------------------------- music

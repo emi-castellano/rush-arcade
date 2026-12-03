@@ -79,9 +79,10 @@ function bar(g: G, x: number, y: number, w: number, frac: number, color: string)
 }
 
 
-const EL = (57 * Math.PI) / 180; // camera elevation
-const FOV = 30;
-const K = Math.cos(EL); // how much a height unit shows up on screen, relative to a ground unit
+const EL = (60 * Math.PI) / 180; // camera elevation
+const FOV = 26;
+const K = Math.cos(EL);
+const HERO_SCALE = 1.2; // how much a height unit shows up on screen, relative to a ground unit
 
 const AREA_LIGHT = [
   { sky: '#dff1ff', ground: '#7fa05a', sun: '#fff0d0', sunI: 2.2, hemiI: 1.15 },
@@ -126,6 +127,7 @@ export class Renderer {
   private enemies = new Map<Enemy, Pooled<Rig>>();
   private resources = new Map<Resource, { tree: THREE.Group; stump: THREE.Group; sway: THREE.Object3D; h: number }>();
   private shots = new Map<Projectile, THREE.Group>();
+  private yaws = new WeakMap<object, number>();
   private ticks: ((t: number) => void)[] = [];
   private gates: GateRig[] = [];
   private fogs: THREE.Mesh[] = [];
@@ -305,6 +307,21 @@ export class Renderer {
     g.setTransform(dpr * s, 0, 0, dpr * s, dpr * (o.x - s * x), dpr * (o.y - s * y));
   }
 
+  /** Turn toward `target` along the shortest way, so characters swivel instead of snapping. */
+  private yaw(key: object, target: number, dt: number, rate = 16) {
+    const cur = this.yaws.get(key);
+    if (cur === undefined) {
+      this.yaws.set(key, target);
+      return target;
+    }
+    let d = (target - cur) % TAU;
+    if (d > Math.PI) d -= TAU;
+    if (d < -Math.PI) d += TAU;
+    const next = cur + d * Math.min(1, dt * rate);
+    this.yaws.set(key, next);
+    return next;
+  }
+
   private visibleFn(cx: number, cy: number) {
     const vw = this.w / this.zoom;
     const vh = this.h / this.zoom;
@@ -316,9 +333,9 @@ export class Renderer {
     const p = e.player;
     const vw = this.w / this.zoom;
     const vh = this.h / this.zoom;
-    const follow = 1 - Math.exp(-8 * dt);
-    this.camX += (p.x + p.vx * 0.22 - this.camX) * follow;
-    this.camY += (p.y + p.vy * 0.22 - this.camY) * follow;
+    const follow = 1 - Math.exp(-11 * dt);
+    this.camX += (p.x + p.vx * 0.1 - this.camX) * follow;
+    this.camY += (p.y + p.vy * 0.1 - this.camY) * follow;
     if (Math.hypot(p.x - this.camX, p.y - this.camY) > 700) {
       this.camX = p.x;
       this.camY = p.y;
@@ -341,7 +358,7 @@ export class Renderer {
     const area = areaAt(this.camX, this.camY);
     this.updateLights(dt, area, cx, cy);
     const visible = this.visibleFn(cx, cy);
-    this.syncScene(visible, dt);
+    this.syncScene(visible, Math.min(0.05, dt));
     this.three.render(this.scene, this.cam);
 
     // ---------------------------------------------------------------- 2D overlay
@@ -420,12 +437,12 @@ export class Renderer {
     for (const q of e.enemies) {
       if (q.dead || !visible(q.x, q.y)) continue;
       this.label(g, q.x, q.y, dpr);
-      this.enemyLabel(q, up(this.enemies.get(q)?.rig.top ?? 52));
+      this.enemyLabel(q, up((this.enemies.get(q)?.rig.top ?? 52) * (q.role === 'boss' ? 1 : 1.15)));
     }
     if (e.phase === 'play') {
       this.label(g, p.x, p.y, dpr);
       const frac = Math.max(0, Math.min(1, p.hp / e.stats.maxHp));
-      bar(g, p.x, p.y - up(this.hero.top) - 6, 54, frac, frac < 0.3 ? '#ff5d5d' : '#4ade80');
+      bar(g, p.x, p.y - up(this.hero.top * HERO_SCALE) - 6, 54, frac, frac < 0.3 ? '#ff5d5d' : '#4ade80');
     }
     // cooldown rings where trees / rocks are growing back
     for (const q of e.resources) {
@@ -539,8 +556,11 @@ export class Renderer {
     this.sun.color.copy(m.sunC);
     this.sun.intensity = m.sunI;
     // the sun sits to the upper left, so shadows fall toward the lower right
-    this.sun.position.set(cx - 520, 900, cy - 420);
-    this.sun.target.position.set(cx, 0, cy);
+    // snap to a coarse grid so shadow edges don't shimmer while the camera glides
+    const sx = Math.round(cx / 48) * 48;
+    const sy = Math.round(cy / 48) * 48;
+    this.sun.position.set(sx - 520, 900, sy - 420);
+    this.sun.target.position.set(sx, 0, sy);
     this.sun.target.updateMatrixWorld();
   }
 
@@ -561,7 +581,8 @@ export class Renderer {
     this.grave.visible = !alive;
     this.grave.position.set(p.x, 0, p.y);
     hr.root.position.set(p.x, 0, p.y);
-    hr.root.rotation.y = -p.facing;
+    hr.root.rotation.y = -this.yaw(hr, p.facing, _dt, 18);
+    hr.root.scale.setScalar(HERO_SCALE);
     hr.setWeapon(e.weapon);
     const wd = WEAPONS[e.weapon];
     hr.update(t, {
@@ -591,8 +612,8 @@ export class Renderer {
       r.root.visible = visible(q.x, q.y);
       if (!r.root.visible) continue;
       r.root.position.set(q.x, 0, q.y);
-      r.root.rotation.y = -q.facing;
-      const base = q.treasure ? 1.25 : 1;
+      r.root.rotation.y = -this.yaw(q, q.facing, _dt, 12);
+      const base = q.role === 'boss' ? 1 : q.treasure ? 1.35 : 1.15;
       const grow = q.grow < 1 ? Math.max(0.05, q.grow) : 1;
       const s2 = q.squash > 0 ? q.squash * q.squash : 0;
       r.root.scale.set(base * grow * (1 + 0.3 * s2), base * grow * (1 - 0.26 * s2), base * grow * (1 + 0.3 * s2));
