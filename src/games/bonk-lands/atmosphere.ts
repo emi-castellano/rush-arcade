@@ -163,6 +163,29 @@ export function makeGroundTiles(): CanvasPattern[] {
   return out;
 }
 
+/** Big soft colour washes baked once into a small image per land (they never change). */
+export function makeWashes(): HTMLCanvasElement[] {
+  const S = 400;
+  const k = S / 1600;
+  return AREAS.map((a, i) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    for (let n = 0; n < 16; n++) {
+      const bx = ((n * 617 + i * 211) % 1600) * k;
+      const by = ((n * 389 + i * 97) % 1600) * k;
+      const rr = (190 + (n % 4) * 60) * k;
+      const gr = g.createRadialGradient(bx, by, 0, bx, by, rr);
+      gr.addColorStop(0, n % 3 ? a.ground2 : a.detail);
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalAlpha = n % 3 ? 0.4 : 0.16;
+      g.fillStyle = gr;
+      g.fillRect(bx - rr, by - rr, rr * 2, rr * 2);
+    }
+    return c;
+  });
+}
+
 // ------------------------------------------------------------------ ambient particles
 
 type Kind = 'firefly' | 'petal' | 'sand' | 'dust' | 'snow' | 'ember' | 'ash';
@@ -317,16 +340,13 @@ export class Atmosphere {
   /** Screen space: colour grade, soft sun shafts and a vignette. */
   drawScreen(g: G, w: number, h: number, time: number) {
     const [r, gg, b, a] = this.grade;
-    g.globalCompositeOperation = 'soft-light';
-    g.fillStyle = `rgba(${r | 0},${gg | 0},${b | 0},${a * 1.5})`;
+    g.fillStyle = `rgba(${r | 0},${gg | 0},${b | 0},${a * 0.32})`;
     g.fillRect(0, 0, w, h);
-    g.globalCompositeOperation = 'source-over';
     if (this.area === 0 || this.area === 2) {
-      g.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         const sx = ((i * 0.37 + time * 0.004) % 1.3) * w - w * 0.15;
         const gr = g.createLinearGradient(sx, 0, sx + h * 0.5, h);
-        gr.addColorStop(0, 'rgba(255,245,200,0.1)');
+        gr.addColorStop(0, 'rgba(255,248,210,0.12)');
         gr.addColorStop(1, 'rgba(255,245,200,0)');
         g.fillStyle = gr;
         g.beginPath();
@@ -336,7 +356,6 @@ export class Atmosphere {
         g.lineTo(sx + h * 0.5, h);
         g.fill();
       }
-      g.globalCompositeOperation = 'source-over';
     }
     if (!this.vignette || this.vw !== w || this.vh !== h) {
       const c = document.createElement('canvas');

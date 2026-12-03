@@ -1,7 +1,7 @@
 import { AREA, AREAS, REWARD_COLOR, RESPAWN, SPAWN, WORLD, type Reward, type RewardKind } from './config';
 import { INK, drawBoss, drawHero, drawResource, drawWarrior, drawWeapon, oval, shadow } from './art';
 import { fmtReward, type BonkEngine, type Enemy } from './engine';
-import { Atmosphere, makeGroundTiles, type Light } from './atmosphere';
+import { Atmosphere, makeGroundTiles, makeWashes, type Light } from './atmosphere';
 import { PIECES } from './landmarks';
 import { GATES, WALLS, areaAt, makeDecorations, type Rect } from './world';
 
@@ -79,6 +79,7 @@ export class Renderer {
   private g: G;
   private decos = makeDecorations();
   private tiles = makeGroundTiles();
+  private washes = makeWashes();
   private atmo = new Atmosphere();
   private w = 1;
   private h = 1;
@@ -303,24 +304,8 @@ export class Renderer {
       if (a.x > view.x + view.w || a.x + AREA < view.x || a.y > view.y + view.h || a.y + AREA < view.y) return;
       g.fillStyle = this.tiles[i];
       g.fillRect(a.x, a.y, AREA, AREA);
-      g.save();
-      g.beginPath();
-      g.rect(a.x, a.y, AREA, AREA);
-      g.clip();
       // big soft colour washes break up the repetition of the tile
-      for (let k = 0; k < 16; k++) {
-        const bx = a.x + ((k * 617 + i * 211) % AREA);
-        const by = a.y + ((k * 389 + i * 97) % AREA);
-        const rr = 190 + (k % 4) * 60;
-        const gr = g.createRadialGradient(bx, by, 0, bx, by, rr);
-        gr.addColorStop(0, k % 3 ? a.ground2 : a.detail);
-        gr.addColorStop(1, 'rgba(0,0,0,0)');
-        g.globalAlpha = k % 3 ? 0.4 : 0.16;
-        g.fillStyle = gr;
-        g.fillRect(bx - rr, by - rr, rr * 2, rr * 2);
-      }
-      g.globalAlpha = 1;
-      g.restore();
+      g.drawImage(this.washes[i], a.x, a.y, AREA, AREA);
     });
 
     for (const d of this.decos) {
