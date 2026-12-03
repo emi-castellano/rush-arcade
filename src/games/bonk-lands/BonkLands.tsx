@@ -49,7 +49,7 @@ export default function BonkLands({ onExit }: Props) {
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
 
-    const STEP = 1 / 60;
+    const STEP = 1 / 30;
     let raf = 0;
     let last = performance.now();
     let acc = 0;
@@ -57,10 +57,12 @@ export default function BonkLands({ onExit }: Props) {
     const frame = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      acc += dt;
-      while (acc >= STEP) {
-        engine.update(STEP);
-        acc -= STEP;
+      // variable timestep (split into small slices) keeps motion smooth on any refresh rate
+      acc = dt;
+      while (acc > 1e-4) {
+        const s = Math.min(STEP, acc);
+        engine.update(s);
+        acc -= s;
       }
       renderer.draw(dt);
       mapT -= dt;
@@ -239,7 +241,6 @@ export default function BonkLands({ onExit }: Props) {
         <>
           <div className={styles.status}>
             <div className={styles.stats}>
-              <span title="Health / max health">♥ {snap.hp}/{snap.maxHp}</span>
               <span className={styles.statDmg} title="Hit damage (strength + weapon)">⚔ {snap.attack}</span>
               <span className={styles.statRegen} title="Health regen per second">✚ {snap.regen.toFixed(1)}/s</span>
               <span title="Bosses beaten">♛ {snap.bossesDown}/{AREAS.length}</span>

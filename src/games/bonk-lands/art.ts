@@ -320,76 +320,112 @@ export function drawWarrior(g: G, e: Enemy, time: number) {
 export function drawBoss(g: G, e: Enemy, time: number) {
   const a = AREAS[e.area];
   const { x, y } = e;
-  const bob = Math.sin(time * 3) * 3 + Math.abs(Math.sin(e.walk)) * 4;
+  const bob = Math.sin(time * 3) * 2.5 + Math.abs(Math.sin(e.walk)) * 4;
   const flip = Math.cos(e.facing) < 0 ? -1 : 1;
   const squash = e.windup > 0 ? 1 + Math.sin(time * 40) * 0.03 + 0.08 : 1;
-  const skin = e.flash > 0 ? '#ffffff' : a.boss.skin;
-  shadow(g, x, y + 30, 66);
+  const hit = e.flash > 0;
+  const skin = hit ? '#ffffff' : a.boss.skin;
+  const cloth = hit ? '#ffffff' : a.boss.cloth;
+  const dark = hit ? '#ffffff' : '#3a2b45';
+  shadow(g, x, y + 30, 70);
   g.save();
   g.translate(x, y + 28);
   g.scale(flip * squash, 2 - squash);
-  oval(g, -28, -2, 20, 11, INK, 0);
-  oval(g, 28, -2, 20, 11, INK, 0);
   const t = -bob;
-  // cape / wings behind the body
+
+  // dragon wings / yeti-and-cat tails go behind the body
   if (e.area === 3) {
     const flap = Math.sin(time * 6) * 12;
-    poly(g, [-35, t - 70, -100, t - 108 + flap, -82, t - 60 + flap, -96, t - 40 + flap, -40, t - 35], a.boss.cloth);
-    poly(g, [35, t - 70, 100, t - 108 + flap, 82, t - 60 + flap, 96, t - 40 + flap, 40, t - 35], a.boss.cloth);
-  } else poly(g, [-34, t - 66, -66, t - 6, 66, t - 6, 34, t - 66], a.boss.cloth);
-  oval(g, 0, t - 46, 50, 46, skin);
-  oval(g, 4, t - 30, 28, 24, e.area === 3 ? '#ffd9a0' : '#ffffff', 0);
-  // arms
-  const raise = e.windup > 0 ? -34 : 0;
-  oval(g, -50, t - 38 + raise, 14, 18, skin);
-  oval(g, 50, t - 38 + raise, 14, 18, skin);
-  // head features
-  if (e.area === 0) {
-    // cow king: horns, spots, snout
-    poly(g, [-30, t - 82, -52, t - 108, -14, t - 90], '#e8d8a8');
-    poly(g, [30, t - 82, 52, t - 108, 14, t - 90], '#e8d8a8');
-    oval(g, -28, t - 52, 11, 14, INK, 0);
-    oval(g, 6, t - 48, 25, 15, '#ffb3c1');
-    oval(g, -2, t - 48, 3.5, 5, INK, 0);
-    oval(g, 16, t - 48, 3.5, 5, INK, 0);
-  } else if (e.area === 1) {
-    // pharaoh cat: ears, headdress stripes, whiskers
-    poly(g, [-36, t - 76, -34, t - 112, -8, t - 88], skin);
-    poly(g, [36, t - 76, 34, t - 112, 8, t - 88], skin);
-    for (let i = 0; i < 4; i++) stroke(g, a.boss.cloth, 7, [-46 + i * 2, t - 64 + i * 13, -28 + i * 2, t - 58 + i * 13]);
-    poly(g, [0, t - 52, 12, t - 52, 6, t - 45], '#ff6f91', 2);
     for (const d of [-1, 1]) {
-      stroke(g, INK, 2, [6 + d * 10, t - 46, 6 + d * 36, t - 52]);
-      stroke(g, INK, 2, [6 + d * 10, t - 42, 6 + d * 36, t - 38]);
+      poly(g, [d * 30, t - 66, d * 104, t - 112 + flap, d * 88, t - 74 + flap, d * 100, t - 52 + flap, d * 80, t - 40 + flap, d * 36, t - 30], cloth);
+      stroke(g, INK, 2.5, [d * 34, t - 62, d * 98, t - 108 + flap]);
+      stroke(g, INK, 2.5, [d * 36, t - 52, d * 90, t - 50 + flap]);
+    }
+  } else if (e.area === 1) {
+    stroke(g, INK, 14, [30, t - 20, 62, t - 26, 70, t - 54]);
+    stroke(g, skin, 8, [30, t - 20, 62, t - 26, 70, t - 54]);
+  }
+
+  // legs + feet
+  for (const d of [-1, 1]) {
+    box(g, d * 24 - 12, t - 20, 24, 20, 8, dark);
+    oval(g, d * 26, t, 20, 9, cloth);
+  }
+  // torso
+  box(g, -44, t - 78, 88, 66, 28, cloth);
+  oval(g, 0, t - 38, 26, 22, e.area === 3 ? '#ffd9a0' : hit ? '#fff' : '#ffffff', 0);
+  box(g, -44, t - 34, 88, 11, 4, dark);
+  box(g, -9, t - 36, 18, 15, 3, '#ffd23f', 2.5);
+  // arms: shoulder pads + fists
+  const raise = e.windup > 0 ? -40 : Math.sin(e.walk) * 3;
+  for (const d of [-1, 1]) {
+    stroke(g, INK, 24, [d * 44, t - 68, d * 58, t - 40 + raise]);
+    stroke(g, skin, 18, [d * 44, t - 68, d * 58, t - 40 + raise]);
+    oval(g, d * 59, t - 36 + raise, 16, 15, skin);
+    oval(g, d * 46, t - 70, 20, 15, e.area === 3 ? '#ffb020' : '#ffd23f');
+    for (let k = -1; k <= 1; k++) oval(g, d * 60 + k * 6, t - 42 + raise, 2.6, 2.6, hit ? '#ddd' : 'rgba(0,0,0,0.22)', 0);
+  }
+
+  // head
+  const hy = t - 98;
+  if (e.area === 0) {
+    // cow king: curved horns, floppy ears, big pink snout
+    for (const d of [-1, 1]) {
+      poly(g, [d * 26, hy - 20, d * 56, hy - 44, d * 46, hy - 18], '#f0e2b0');
+      poly(g, [d * 36, hy + 2, d * 66, hy + 14, d * 42, hy + 22], skin);
+    }
+    oval(g, 0, hy, 42, 36, skin);
+    oval(g, -22, hy - 8, 11, 13, INK, 0);
+    oval(g, 20, hy - 14, 8, 8, INK, 0);
+    oval(g, 0, hy + 14, 26, 17, '#ffb3c1');
+    oval(g, -9, hy + 14, 3.5, 5, INK, 0);
+    oval(g, 9, hy + 14, 3.5, 5, INK, 0);
+  } else if (e.area === 1) {
+    // pharaoh cat: pointed ears, striped headdress, whiskers
+    for (const d of [-1, 1]) poly(g, [d * 22, hy - 24, d * 40, hy - 62, d * 46, hy - 14], skin);
+    poly(g, [-44, hy - 14, 44, hy - 14, 54, hy + 52, -54, hy + 52, -44, hy + 20], cloth);
+    for (let k = 0; k < 4; k++) stroke(g, '#ffd23f', 4, [-46 + k * 2, hy + k * 11, -30 + k * 2, hy + k * 11 + 4]), stroke(g, '#ffd23f', 4, [46 - k * 2, hy + k * 11, 30 - k * 2, hy + k * 11 + 4]);
+    oval(g, 0, hy, 34, 33, skin);
+    poly(g, [-5, hy + 8, 5, hy + 8, 0, hy + 15], '#ff6f91', 2);
+    for (const d of [-1, 1]) {
+      stroke(g, INK, 2, [d * 8, hy + 14, d * 36, hy + 8]);
+      stroke(g, INK, 2, [d * 8, hy + 18, d * 36, hy + 22]);
     }
   } else if (e.area === 2) {
-    // yeti with a pink bow
-    for (let i = -4; i <= 4; i++) oval(g, i * 11, t - 87 + Math.abs(i) * 3, 8, 12, skin, 0);
-    poly(g, [8, t - 92, -12, t - 108, -10, t - 80], a.boss.cloth);
-    poly(g, [8, t - 92, 30, t - 108, 28, t - 80], a.boss.cloth);
-    oval(g, 8, t - 93, 6, 6, '#ffd23f');
-    oval(g, 6, t - 47, 22, 16, '#a9d4ee');
-    box(g, -6, t - 44, 24, 8, 3, INK, 0);
-    box(g, -2, t - 44, 5, 5, 1, '#fff', 0);
-    box(g, 10, t - 44, 5, 5, 1, '#fff', 0);
+    // yeti: shaggy fur ring, blue face, fangs, pink bow
+    for (let k = 0; k < 11; k++) {
+      const ang = Math.PI + (k / 10) * Math.PI;
+      poly(g, [Math.cos(ang - 0.18) * 38, hy + Math.sin(ang - 0.18) * 34, Math.cos(ang) * 58, hy + Math.sin(ang) * 54, Math.cos(ang + 0.18) * 38, hy + Math.sin(ang + 0.18) * 34], skin, 2.5);
+    }
+    for (const d of [-1, 1]) oval(g, d * 44, hy + 10, 12, 18, skin);
+    oval(g, 0, hy, 40, 35, skin);
+    oval(g, 0, hy + 8, 28, 22, '#a9d4ee');
+    box(g, -13, hy + 12, 26, 11, 4, INK, 0);
+    for (const d of [-1, 1]) poly(g, [d * 8, hy + 12, d * 4, hy + 22, d * 12, hy + 12], '#fff', 1.5);
+    poly(g, [18, hy - 40, 2, hy - 56, 2, hy - 28], '#e0567a');
+    poly(g, [18, hy - 40, 36, hy - 56, 36, hy - 28], '#e0567a');
+    oval(g, 18, hy - 41, 6, 6, '#ffd23f');
   } else {
-    // dragon
-    poly(g, [-26, t - 82, -34, t - 116, -8, t - 90], a.boss.cloth);
-    poly(g, [26, t - 82, 34, t - 116, 8, t - 90], a.boss.cloth);
-    oval(g, 12, t - 48, 28, 17, skin);
-    oval(g, 28, t - 54, 4, 3, INK, 0);
-    stroke(g, INK, 3, [-8, t - 42, 32, t - 42]);
-    for (let i = 0; i < 4; i++) poly(g, [-4 + i * 10, t - 42, 1 + i * 10, t - 34, 5 + i * 10, t - 42], '#fff', 1.5);
+    // dragon: horns, long snout, fangs, spiky brow
+    for (const d of [-1, 1]) {
+      poly(g, [d * 22, hy - 26, d * 40, hy - 70, d * 10, hy - 34], '#ffd23f');
+      poly(g, [d * 36, hy - 4, d * 62, hy - 12, d * 40, hy + 14], cloth);
+    }
+    oval(g, 0, hy, 40, 34, skin);
+    oval(g, 6, hy + 14, 32, 19, skin);
+    for (const d of [-1, 1]) oval(g, 6 + d * 12, hy + 8, 3, 3.5, INK, 0);
+    stroke(g, INK, 3, [-14, hy + 22, 28, hy + 22]);
+    for (let k = 0; k < 4; k++) poly(g, [-10 + k * 10, hy + 22, -5 + k * 10, hy + 31, k * 10, hy + 22], '#fff', 1.5);
   }
-  // eyes
+  // angry eyes + brows
   for (const d of [-1, 1]) {
-    oval(g, 5 + d * 16, t - 68, 10, 10, '#fff', 2.5);
-    oval(g, 7 + d * 16, t - 67, 4, 4, e.aggro ? '#d00000' : INK, 0);
-    stroke(g, INK, 5, [5 + d * 28, t - 83, 5 + d * 7, t - 76]);
+    oval(g, d * 17, hy - 6, 10, 10.5, '#fff', 2.5);
+    oval(g, d * 17 + 2, hy - 5, 4.2, 4.2, e.aggro ? '#d00000' : INK, 0);
+    stroke(g, INK, 5, [d * 30, hy - 22, d * 8, hy - 14]);
   }
   // crown
-  poly(g, [-20, t - 90, -22, t - 114, -9, t - 101, 0, t - 119, 9, t - 101, 22, t - 114, 20, t - 90], '#ffd23f');
-  oval(g, 0, t - 98, 4, 4, '#e63946', 2);
+  poly(g, [-20, hy - 32, -22, hy - 54, -9, hy - 43, 0, hy - 60, 9, hy - 43, 22, hy - 54, 20, hy - 32], '#ffd23f');
+  oval(g, 0, hy - 40, 4, 4, '#e63946', 2);
   g.restore();
 }
 

@@ -157,7 +157,7 @@ export class BonkEngine {
 
   player = {
     x: SPAWN.x, y: SPAWN.y, hp: BASE_STATS.maxHp, facing: 0, walk: 0, moving: false,
-    cooldown: 0, swing: 0, swingDur: 0.2, swingHit: true, flash: 0, invuln: 0, kx: 0, ky: 0,
+    cooldown: 0, swing: 0, swingDur: 0.2, swingHit: true, flash: 0, invuln: 0, kx: 0, ky: 0, vx: 0, vy: 0,
   };
   stats = { ...BASE_STATS };
   weapons: Partial<Record<WeaponId, number>> = { chicken: 1 };
@@ -305,7 +305,7 @@ export class BonkEngine {
   }
 
   private resetPlayer() {
-    Object.assign(this.player, { x: SPAWN.x, y: SPAWN.y, hp: this.stats.maxHp, cooldown: 0, swing: 0, swingHit: true, invuln: 1.5, kx: 0, ky: 0, flash: 0 });
+    Object.assign(this.player, { x: SPAWN.x, y: SPAWN.y, hp: this.stats.maxHp, cooldown: 0, swing: 0, swingHit: true, invuln: 1.5, kx: 0, ky: 0, vx: 0, vy: 0, flash: 0 });
     this.projectiles = [];
     this.waves = [];
     this.area = 0;
@@ -484,16 +484,22 @@ export class BonkEngine {
       mx /= len;
       my /= len;
     }
-    p.moving = len > 0.12;
+    // ease towards the wanted velocity instead of snapping to it
+    const ease = 1 - Math.exp(-(len > 0.05 ? 13 : 18) * dt);
+    p.vx += (mx * PLAYER_SPEED - p.vx) * ease;
+    p.vy += (my * PLAYER_SPEED - p.vy) * ease;
+    const sp = Math.hypot(p.vx, p.vy);
+    if (sp < 4 && len < 0.05) p.vx = p.vy = 0;
+    p.moving = sp > 22;
+    if (sp > 0) this.tryMove(p, p.vx * dt, p.vy * dt, PLAYER_R);
     if (p.moving) {
-      this.tryMove(p, mx * PLAYER_SPEED * dt, my * PLAYER_SPEED * dt, PLAYER_R);
-      p.walk += dt * 11 * Math.min(1, len);
-      if (p.swing <= 0) p.facing = Math.atan2(my, mx);
+      p.walk += dt * 11 * Math.min(1, sp / PLAYER_SPEED);
+      if (p.swing <= 0 && len > 0.12) p.facing = Math.atan2(my, mx);
       this.stepT -= dt;
       if (this.stepT <= 0) {
         this.stepT = 0.29;
         sfx.step();
-        this.particles.push({ x: p.x, y: p.y + 12, vx: -mx * 30, vy: -20, life: 0.35, max: 0.35, size: 5, color: AREAS[this.area].detail, grav: 0 });
+        this.particles.push({ x: p.x, y: p.y + 12, vx: -p.vx * 0.14, vy: -20, life: 0.35, max: 0.35, size: 5, color: AREAS[this.area].detail, grav: 0 });
       }
     }
     if (p.kx || p.ky) {

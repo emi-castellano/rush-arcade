@@ -1,4 +1,4 @@
-import { AREA, AREAS, REWARD_COLOR, SPAWN, WORLD, type Reward, type RewardKind } from './config';
+import { AREA, AREAS, REWARD_COLOR, RESPAWN, SPAWN, WORLD, type Reward, type RewardKind } from './config';
 import { INK, drawBoss, drawHero, drawResource, drawWarrior, drawWeapon, oval, shadow } from './art';
 import { fmtReward, type BonkEngine, type Enemy } from './engine';
 import { PIECES } from './landmarks';
@@ -218,13 +218,34 @@ export class Renderer {
       const frac = Math.max(0, Math.min(1, p.hp / e.stats.maxHp));
       bar(g, p.x, p.y - 66, 54, frac, frac < 0.3 ? '#ff5d5d' : '#4ade80');
     }
-    // cooldown timers where trees / rocks are growing back
+    // cooldown rings where trees / rocks are growing back
     for (const q of e.resources) {
       if (!q.dead || !visible(q.x, q.y)) continue;
-      g.globalAlpha = 0.85;
-      oval(g, q.x, q.y + 6, 15, 8, q.type === 'tree' ? '#7a5230' : '#7d8396', 0);
+      const total = RESPAWN[q.type];
+      const frac = Math.max(0, Math.min(1, 1 - q.dead / total));
+      const cy = q.y - (q.type === 'tree' ? 34 : 20);
+      const R = 30;
+      // stump / rubble
+      oval(g, q.x, q.y + 4, q.type === 'tree' ? 16 : 22, 8, q.type === 'tree' ? '#7a5230' : '#7d8396', 3);
+      // pulsing glow
+      g.globalAlpha = 0.25 + Math.sin(e.time * 4 + q.x) * 0.1;
+      oval(g, q.x, cy, R + 9, R + 9, q.type === 'tree' ? '#7ee081' : '#c3cad8', 0);
       g.globalAlpha = 1;
-      outlined(g, `${Math.ceil(q.dead)}s`, q.x, q.y - 8, 13, '#fff');
+      oval(g, q.x, cy, R, R, 'rgba(30,18,40,0.82)', 3);
+      g.lineCap = 'round';
+      g.lineWidth = 8;
+      g.strokeStyle = 'rgba(255,255,255,0.18)';
+      g.beginPath();
+      g.arc(q.x, cy, R - 7, 0, TAU);
+      g.stroke();
+      g.strokeStyle = q.type === 'tree' ? '#62e06b' : '#ffd23f';
+      g.beginPath();
+      g.arc(q.x, cy, R - 7, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
+      g.stroke();
+      // a little sprout / pebble spinning on the ring tip
+      const tip = -Math.PI / 2 + TAU * frac;
+      oval(g, q.x + Math.cos(tip) * (R - 7), cy + Math.sin(tip) * (R - 7), 5, 5, '#fff', 0);
+      outlined(g, `${Math.ceil(q.dead)}`, q.x, cy + 1, 22, '#fff');
     }
     for (const f of e.floaters) {
       g.globalAlpha = Math.min(1, f.life * 2.5);
@@ -401,8 +422,8 @@ export class Renderer {
       g.fillText(text, q.x, y - 7);
       bar(g, q.x, y + 7, 62, hpFrac, '#c084fc');
     } else {
-      outlined(g, a.boss.name, q.x, q.y - 122, 19, '#ff8a8a');
-      bar(g, q.x, q.y - 109, 110, hpFrac, '#ff3d5a');
+      outlined(g, a.boss.name, q.x, q.y - 146, 19, '#ff8a8a');
+      bar(g, q.x, q.y - 132, 110, hpFrac, '#ff3d5a');
     }
     if (q.windup > 0 && q.role !== 'boss') outlined(g, '‼', q.x + 28, q.y - 46, 22, '#ffdd00');
   }
