@@ -1,5 +1,5 @@
 /** Hand-placed scenery for every land: lakes, ruins, flower fields and other corners worth exploring. */
-import { AREAS, SPAWN } from './config';
+import { AREAS, LS, SPAWN } from './config';
 import { mulberry } from './world-rng';
 import { darken, drawRock, lighten, oval as shadedOval, poly, shadow as shade } from './art';
 
@@ -874,60 +874,62 @@ const SNOWY: Theme = { moss: '#8fc9c0', stone: '#9ab6d2', top: '#dcecf8', floor:
 const BURNT: Theme = { moss: '#6b4a3a', stone: '#4a3a52', top: '#6a566f', floor: '#3a2d42' };
 const SAND: Theme = { moss: '#9bb35a', stone: '#d9b06a', top: '#efd08e', floor: '#c99f58' };
 
+const L = (n: number) => Math.round(n * LS);
+
 export const PIECES: Piece[] = [
   // ---- 0: Giggle Meadow
-  lake(0, 1000, 1180, 200, 120, 'water', 11),
-  ...ruins(0, 300, 520, MEADOW, 100),
+  lake(0, L(1000), L(1180), 200, 120, 'water', 11),
+  ...ruins(0, L(300), L(520), MEADOW, 100),
   plaza(SPAWN.x, SPAWN.y),
-  dirtPath(0, [[340, 1250], [360, 1050], [300, 860], [310, 700]], '#c9a877', '#b3b6c2', 5),
-  ...spring(0, 700, 1400, '#5fd7ff', '#aeb4c4', '#7dffb0'),
-  flowers(0, 650, 880, 110, ['#ff8fb8', '#fff', '#ffd23f', '#b48bff'], 21),
-  flowers(0, 200, 1000, 90, ['#ff8fb8', '#ffffff'], 22),
-  flowers(0, 1250, 420, 100, ['#ffd23f', '#7ec8ff', '#fff'], 23),
-  flowers(0, 600, 200, 80, ['#b48bff', '#ff8fb8'], 24),
-  flowers(0, 780, 1060, 60, ['#fff', '#ffd23f'], 25),
-  boulders(0, 1000, 560, ['#9aa3b5', '#c3cad8'], 31),
-  boulders(0, 150, 1400, ['#9aa3b5', '#c3cad8'], 32),
-  mushrooms(0, 1400, 1450, 41),
-  mushrooms(0, 560, 1380, 42),
+  dirtPath(0, [[L(340), L(1250)], [L(360), L(1050)], [L(300), L(860)], [L(310), L(700)]], '#c9a877', '#b3b6c2', 5),
+  ...spring(0, L(700), L(1400), '#5fd7ff', '#aeb4c4', '#7dffb0'),
+  flowers(0, L(650), L(880), 110, ['#ff8fb8', '#fff', '#ffd23f', '#b48bff'], 21),
+  flowers(0, L(200), L(1000), 90, ['#ff8fb8', '#ffffff'], 22),
+  flowers(0, L(1250), L(420), 100, ['#ffd23f', '#7ec8ff', '#fff'], 23),
+  flowers(0, L(600), L(200), 80, ['#b48bff', '#ff8fb8'], 24),
+  flowers(0, L(780), L(1060), 60, ['#fff', '#ffd23f'], 25),
+  boulders(0, L(1000), L(560), ['#9aa3b5', '#c3cad8'], 31),
+  boulders(0, L(150), L(1400), ['#9aa3b5', '#c3cad8'], 32),
+  mushrooms(0, L(1400), L(1450), 41),
+  mushrooms(0, L(560), L(1380), 42),
 
   // ---- 1: Sizzle Sands
-  lake(1, 400, 1150, 170, 100, 'oasis', 12),
-  dirtPath(1, [[80, 800], [400, 780], [700, 800], [1000, 760]], '#e3be7a', '#c99f58', 6),
-  ...spring(1, 620, 820, '#5fe8d8', '#d9b06a', '#9dfff0'),
-  palm(1, 250, 1040, -1), palm(1, 560, 1060, 1), palm(1, 290, 1270, -0.6), palm(1, 520, 1280, 0.7),
-  pyramid(1, 1150, 720, 1),
-  pillar(1, 1010, 840, 17, 78, SAND, true, 200), pillar(1, 1290, 840, 17, 94, SAND, false, 201),
-  rubble(1, 1100, 830, SAND, 202),
-  bones(1, 350, 450), bones(1, 1250, 1050),
-  dunes(1, 900, 980, 170, ['#e8bf68', '#f6d98f']),
-  dunes(1, 200, 300, 140, ['#e8bf68', '#f6d98f']),
-  dunes(1, 1350, 260, 150, ['#e8bf68', '#f6d98f']),
-  boulders(1, 1000, 1400, ['#c98756', '#e6ab78'], 33),
-  pillar(1, 140, 700, 16, 82, SAND, false, 203), pillar(1, 240, 700, 16, 58, SAND, true, 204),
+  lake(1, L(400), L(1150), 170, 100, 'oasis', 12),
+  dirtPath(1, [[L(80), L(800)], [L(400), L(780)], [L(700), L(800)], [L(1000), L(760)]], '#e3be7a', '#c99f58', 6),
+  ...spring(1, L(620), L(820), '#5fe8d8', '#d9b06a', '#9dfff0'),
+  palm(1, L(250), L(1040), -1), palm(1, L(560), L(1060), 1), palm(1, L(290), L(1270), -0.6), palm(1, L(520), L(1280), 0.7),
+  pyramid(1, L(1150), L(720), 1),
+  pillar(1, L(1010), L(840), 17, 78, SAND, true, 200), pillar(1, L(1290), L(840), 17, 94, SAND, false, 201),
+  rubble(1, L(1100), L(830), SAND, 202),
+  bones(1, L(350), L(450)), bones(1, L(1250), L(1050)),
+  dunes(1, L(900), L(980), 170, ['#e8bf68', '#f6d98f']),
+  dunes(1, L(200), L(300), 140, ['#e8bf68', '#f6d98f']),
+  dunes(1, L(1350), L(260), 150, ['#e8bf68', '#f6d98f']),
+  boulders(1, L(1000), L(1400), ['#c98756', '#e6ab78'], 33),
+  pillar(1, L(140), L(700), 16, 82, SAND, false, 203), pillar(1, L(240), L(700), 16, 58, SAND, true, 204),
 
   // ---- 2: Brrr Peaks
-  lake(2, 800, 1000, 210, 120, 'ice', 13),
-  dirtPath(2, [[800, 1580], [900, 1400], [1050, 1250], [1200, 1050], [1260, 900]], '#d5e4ef', '#9ab6d2', 7),
-  ...spring(2, 400, 500, '#9fe8ff', '#9ab6d2', '#c6f4ff'),
-  igloo(2, 1250, 880), igloo(2, 1400, 990),
-  snowman(2, 1150, 980), snowman(2, 1490, 1100), snowman(2, 560, 1300),
-  crystal(2, 600, 420, 90, ['#7fd6ff', '#d4f3ff']), crystal(2, 660, 450, 60, ['#9be4ff', '#e8f9ff']),
-  crystal(2, 1000, 560, 80, ['#7fd6ff', '#d4f3ff']), crystal(2, 180, 1250, 100, ['#a89bff', '#e0dcff']),
-  dunes(2, 300, 300, 150, ['#f6fbff', '#ffffff']),
-  dunes(2, 1050, 1300, 160, ['#f6fbff', '#ffffff']),
-  boulders(2, 400, 1100, ['#8fb4d6', '#cbe3f7'], 34),
-  ...ruins(2, 880, 280, SNOWY, 300),
+  lake(2, L(800), L(1000), 210, 120, 'ice', 13),
+  dirtPath(2, [[L(800), L(1580)], [L(900), L(1400)], [L(1050), L(1250)], [L(1200), L(1050)], [L(1260), L(900)]], '#d5e4ef', '#9ab6d2', 7),
+  ...spring(2, L(400), L(500), '#9fe8ff', '#9ab6d2', '#c6f4ff'),
+  igloo(2, L(1250), L(880)), igloo(2, L(1400), L(990)),
+  snowman(2, L(1150), L(980)), snowman(2, L(1490), L(1100)), snowman(2, L(560), L(1300)),
+  crystal(2, L(600), L(420), 90, ['#7fd6ff', '#d4f3ff']), crystal(2, L(660), L(450), 60, ['#9be4ff', '#e8f9ff']),
+  crystal(2, L(1000), L(560), 80, ['#7fd6ff', '#d4f3ff']), crystal(2, L(180), L(1250), 100, ['#a89bff', '#e0dcff']),
+  dunes(2, L(300), L(300), 150, ['#f6fbff', '#ffffff']),
+  dunes(2, L(1050), L(1300), 160, ['#f6fbff', '#ffffff']),
+  boulders(2, L(400), L(1100), ['#8fb4d6', '#cbe3f7'], 34),
+  ...ruins(2, L(880), L(280), SNOWY, 300),
 
   // ---- 3: Mount Ouchie
-  lake(3, 800, 1150, 200, 110, 'lava', 14),
-  dirtPath(3, [[1560, 800], [1450, 790], [1330, 780]], '#4a3a42', '#6a566f', 8),
-  ...spring(3, 380, 900, '#ffb36b', '#4a3a52', '#ffd08a'),
-  ...ruins(3, 1150, 760, BURNT, 400),
-  spire(3, 600, 900, 110), spire(3, 660, 930, 70), spire(3, 250, 1200, 120), spire(3, 1300, 1250, 100), spire(3, 900, 300, 90),
-  vent(3, 500, 1100), vent(3, 1300, 500), vent(3, 200, 800),
-  bones(3, 1050, 1400),
-  boulders(3, 200, 300, ['#3a3140', '#5d4f66'], 35),
+  lake(3, L(800), L(1150), 200, 110, 'lava', 14),
+  dirtPath(3, [[L(1560), L(800)], [L(1450), L(790)], [L(1330), L(780)]], '#4a3a42', '#6a566f', 8),
+  ...spring(3, L(380), L(900), '#ffb36b', '#4a3a52', '#ffd08a'),
+  ...ruins(3, L(1150), L(760), BURNT, 400),
+  spire(3, L(600), L(900), 110), spire(3, L(660), L(930), 70), spire(3, L(250), L(1200), 120), spire(3, L(1300), L(1250), 100), spire(3, L(900), L(300), 90),
+  vent(3, L(500), L(1100)), vent(3, L(1300), L(500)), vent(3, L(200), L(800)),
+  bones(3, L(1050), L(1400)),
+  boulders(3, L(200), L(300), ['#3a3140', '#5d4f66'], 35),
 ];
 
 export const SOLIDS: Solid[] = PIECES.flatMap((p) => p.solids);

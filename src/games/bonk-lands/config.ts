@@ -1,14 +1,21 @@
 /** Tuning data for Bonk Lands. World units are roughly CSS pixels at zoom 1. */
 
-export const AREA = 1600;
+/** The original layout was drawn for 1600-unit lands; every land is now LS times wider and taller. */
+export const LS = 1.5;
+export const AREA = 1600 * LS;
+/** Maps a point of the original 3200-unit layout into the bigger world. */
+export const fromOld = (x: number, y: number) => ({
+  x: Math.floor(x / 1600) * AREA + (x % 1600) * LS,
+  y: Math.floor(y / 1600) * AREA + (y % 1600) * LS,
+});
 export const WORLD = AREA * 2;
 export const WALL = 56;
 export const GATE_W = 230;
 
-export const SPAWN = { x: 340, y: 2860 };
+export const SPAWN = fromOld(340, 2860);
 export const PLAYER_R = 18;
 export const BASE_STATS = { maxHp: 100, damage: 8, regen: 0.6 };
-export const PLAYER_SPEED = 165;
+export const PLAYER_SPEED = 190;
 /** Multiplies every weapon cooldown (higher = slower attacks). */
 export const ATTACK_SLOW = 1.5;
 export const HOTBAR_SIZE = 5;
@@ -40,7 +47,7 @@ export const REWARD_RANGE: Record<RewardKind, [number, number][]> = {
   regen: [[0.01, 0.04], [0.03, 0.07], [0.05, 0.1], [0.08, 0.18]],
 };
 
-export const RESPAWN = { tree: 90, rock: 120, warrior: 75, special: 150 };
+export const RESPAWN = { tree: 30, rock: 40, warrior: 75, special: 150 };
 
 export interface AreaDef {
   name: string;

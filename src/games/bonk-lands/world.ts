@@ -1,4 +1,4 @@
-import { AREA, AREAS, GATE_W, SPAWN, WALL, WORLD } from './config';
+import { AREA, AREAS, GATE_W, LS, SPAWN, WALL, WORLD, fromOld } from './config';
 import { KEEP_OUT, SOLIDS } from './landmarks';
 import { mulberry } from './world-rng';
 
@@ -41,19 +41,9 @@ export const GATES: Gate[] = [
   { index: 2, x: AREA - H, y: C - G, w: WALL, h: GATE_W },
 ];
 
-export const BOSS_SPOTS = [
-  { x: 1340, y: 2400 },
-  { x: 2400, y: 1890 },
-  { x: 1890, y: 800 },
-  { x: 420, y: 480 },
-];
+export const BOSS_SPOTS = [fromOld(1340, 2400), fromOld(2400, 1890), fromOld(1890, 800), fromOld(420, 480)];
 
-export const SPECIAL_SPOTS = [
-  { x: 820, y: 1930 },
-  { x: 2880, y: 2880 },
-  { x: 2860, y: 340 },
-  { x: 1220, y: 320 },
-];
+export const SPECIAL_SPOTS = [fromOld(820, 1930), fromOld(2880, 2880), fromOld(2860, 340), fromOld(1220, 320)];
 
 export const areaAt = (x: number, y: number): number => {
   const right = x >= AREA;
@@ -99,7 +89,7 @@ export function makeDecorations(): Deco[] {
   const rnd = mulberry(1337);
   const out: Deco[] = [];
   AREAS.forEach((a, area) => {
-    for (let i = 0; i < 230; i++) {
+    for (let i = 0; i < Math.round(230 * LS * LS); i++) {
       out.push({ area, x: a.x + 30 + rnd() * (AREA - 60), y: a.y + 30 + rnd() * (AREA - 60), s: 0.6 + rnd() * 0.8, v: Math.floor(rnd() * 5) });
     }
   });

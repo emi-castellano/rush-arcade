@@ -157,9 +157,9 @@ export class Renderer {
     this.three.setClearColor('#2b1d2e');
     this.scene.add(this.hemi, this.sun, this.sun.target);
     const sc = this.sun.shadow.camera;
-    sc.left = -820; sc.right = 820; sc.top = 820; sc.bottom = -820; sc.near = 50; sc.far = 2600;
+    sc.left = -1150; sc.right = 1150; sc.top = 1150; sc.bottom = -1150; sc.near = 50; sc.far = 3000;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1536, 1536);
+    this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 1.2;
 
@@ -271,7 +271,8 @@ export class Renderer {
     this.three.setSize(w, h, false);
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
-    this.zoom = Math.max(0.82, Math.min(1.5, Math.min(w, h) / 560, Math.max(w, h) / 820));
+    // pulled back so the hero, trees and rocks read smaller and the lands feel bigger
+    this.zoom = Math.max(0.62, Math.min(1.15, Math.min(w, h) / 720, Math.max(w, h) / 1050));
   }
 
   /** Canvas-relative CSS pixels → world units (ray against the ground plane). */
@@ -447,15 +448,19 @@ export class Renderer {
     }
     // cooldown rings where trees / rocks are growing back
     for (const q of e.resources) {
-      if (!q.dead || !visible(q.x, q.y)) continue;
+      // the countdown only shows when the hero is close, so stumps don't read as trees
+      const near = Math.hypot(q.x - p.x, q.y - p.y);
+      if (!q.dead || near > 260 || !visible(q.x, q.y)) continue;
       this.label(g, q.x, q.y, dpr);
+      const fade = Math.min(1, (260 - near) / 90);
+      g.globalAlpha = fade;
       const total = RESPAWN[q.type];
       const frac = Math.max(0, Math.min(1, 1 - q.dead / total));
       const cy2 = q.y - (q.type === 'tree' ? 30 : 20) * K - 8;
-      const R = 15;
-      g.globalAlpha = 0.22 + Math.sin(e.time * 4 + q.x) * 0.08;
+      const R = 12;
+      g.globalAlpha = fade * (0.22 + Math.sin(e.time * 4 + q.x) * 0.08);
       oval(g, q.x, cy2, R + 4, R + 4, q.type === 'tree' ? '#7ee081' : '#c3cad8', 0);
-      g.globalAlpha = 1;
+      g.globalAlpha = fade;
       oval(g, q.x, cy2, R, R, 'rgba(30,18,40,0.82)', 2);
       g.lineCap = 'round';
       g.lineWidth = 4;
@@ -467,7 +472,8 @@ export class Renderer {
       g.beginPath();
       g.arc(q.x, cy2, R - 3.5, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
       g.stroke();
-      outlined(g, `${Math.ceil(q.dead)}`, q.x, cy2 + 0.5, 12, '#fff');
+      outlined(g, `${Math.ceil(q.dead)}`, q.x, cy2 + 0.5, 11, '#fff');
+      g.globalAlpha = 1;
     }
     for (const f of e.floaters) {
       this.label(g, f.x, f.y, dpr);

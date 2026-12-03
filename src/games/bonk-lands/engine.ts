@@ -376,9 +376,9 @@ export class BonkEngine {
           });
         }
       };
-      add('tree', 8);
-      add('rock', 5);
-      scatter(area, 5, taken, 130, rnd).forEach((p, i) => this.enemies.push(this.makeEnemy('warrior', area, p.x, p.y, i % 3 === 2)));
+      add('tree', 16);
+      add('rock', 10);
+      scatter(area, 9, taken, 130, rnd).forEach((p, i) => this.enemies.push(this.makeEnemy('warrior', area, p.x, p.y, i % 3 === 2)));
       const sp = SPECIAL_SPOTS[area];
       this.enemies.push(this.makeEnemy('special', area, sp.x, sp.y));
       const bs = BOSS_SPOTS[area];
