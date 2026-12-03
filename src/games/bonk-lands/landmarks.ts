@@ -1,6 +1,9 @@
 /** Hand-placed scenery for every land: lakes, ruins, flower fields and other corners worth exploring. */
 import { AREAS } from './config';
 import { mulberry } from './world-rng';
+import { oval as shadedOval, poly, shadow as shade } from './art';
+
+const oval = (g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, fill: string, line = 0, rot = 0) => shadedOval(g, x, y, rx, ry, fill, line, rot);
 
 export type Solid =
   | { k: 'e'; x: number; y: number; rx: number; ry: number }
@@ -23,37 +26,12 @@ export interface Piece {
   keep: number;
   solids: Solid[];
   draw: (g: CanvasRenderingContext2D, t: number) => void;
+  /** Optional glow added by the lighting pass. */
+  light?: { r: number; color: string; a: number; dy?: number };
 }
 
-type G = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
 const INK = '#2b1d2e';
-
-const oval = (g: G, x: number, y: number, rx: number, ry: number, fill: string, line = 0, rot = 0) => {
-  g.beginPath();
-  g.ellipse(x, y, rx, ry, rot, 0, TAU);
-  g.fillStyle = fill;
-  g.fill();
-  if (line) {
-    g.lineWidth = line;
-    g.strokeStyle = INK;
-    g.stroke();
-  }
-};
-const poly = (g: G, pts: number[], fill: string, line = 3) => {
-  g.beginPath();
-  g.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
-  g.closePath();
-  g.fillStyle = fill;
-  g.fill();
-  if (line) {
-    g.lineWidth = line;
-    g.strokeStyle = INK;
-    g.stroke();
-  }
-};
-const shade = (g: G, x: number, y: number, rx: number) => oval(g, x, y, rx, rx * 0.38, 'rgba(30,15,40,0.22)');
 
 // ------------------------------------------------------------------ builders
 
@@ -71,6 +49,7 @@ function lake(area: number, lx: number, ly: number, rx: number, ry: number, styl
   return {
     layer: 'ground', y, x, area, keep: Math.max(rx, ry) + 70,
     solids: [{ k: 'e', x, y, rx: rx * 0.92, ry: ry * 0.88 }],
+    light: style === 'lava' ? { r: rx + 190, color: '255,110,30', a: 0.42 } : style === 'ice' ? { r: rx + 120, color: '170,225,255', a: 0.14 } : undefined,
     draw: (g, t) => {
       oval(g, x, y + 8, rx + 22, ry + 20, 'rgba(30,15,40,0.15)');
       oval(g, x, y, rx + 16, ry + 13, rim, 4);
@@ -514,6 +493,7 @@ function crystal(area: number, lx: number, ly: number, h: number, color: [string
   return {
     layer: 'tall', y, x, area, keep: 60,
     solids: [{ k: 'e', x, y, rx: 20, ry: 10 }],
+    light: { r: 120, color: '120,210,255', a: 0.32, dy: -h * 0.5 },
     draw: (g, t) => {
       shade(g, x, y + 4, 34);
       g.globalAlpha = 0.25 + Math.sin(t * 2 + x) * 0.08;
@@ -532,6 +512,7 @@ function spire(area: number, lx: number, ly: number, h: number): Piece {
   return {
     layer: 'tall', y, x, area, keep: 60,
     solids: [{ k: 'e', x, y, rx: 20, ry: 10 }],
+    light: { r: 100, color: '255,120,40', a: 0.2, dy: -h * 0.4 },
     draw: (g, t) => {
       shade(g, x, y + 4, 36);
       poly(g, [x - 24, y, x - 12, y - h * 0.6, x - 3, y - h, x + 6, y - h * 0.55, x + 24, y], '#2e2236', 3);
@@ -553,6 +534,7 @@ function vent(area: number, lx: number, ly: number): Piece {
   const y = a.y + ly;
   return {
     layer: 'ground', y, x, area, keep: 0, solids: [],
+    light: { r: 110, color: '255,130,40', a: 0.36 },
     draw: (g, t) => {
       oval(g, x, y, 30, 14, '#2e2236', 3);
       oval(g, x, y, 20, 8, `rgba(255,${120 + Math.sin(t * 4 + x) * 40},40,1)`);

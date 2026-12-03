@@ -1,6 +1,7 @@
 import { AREA, AREAS, REWARD_COLOR, RESPAWN, SPAWN, WORLD, type Reward, type RewardKind } from './config';
 import { INK, drawBoss, drawHero, drawResource, drawWarrior, drawWeapon, oval, shadow } from './art';
 import { fmtReward, type BonkEngine, type Enemy } from './engine';
+import { Atmosphere, makeGroundTiles, type Light } from './atmosphere';
 import { PIECES } from './landmarks';
 import { GATES, WALLS, areaAt, makeDecorations, type Rect } from './world';
 
@@ -77,6 +78,8 @@ function bar(g: G, x: number, y: number, w: number, frac: number, color: string)
 export class Renderer {
   private g: G;
   private decos = makeDecorations();
+  private tiles = makeGroundTiles();
+  private atmo = new Atmosphere();
   private w = 1;
   private h = 1;
   private dpr = 1;
@@ -134,6 +137,7 @@ export class Renderer {
     const visible = (x: number, y: number) => x > view.x && x < view.x + view.w && y > view.y && y < view.y + view.h;
 
     const nearPiece = (x: number, y: number) => x > view.x - 260 && x < view.x + view.w + 260 && y > view.y - 260 && y < view.y + view.h + 260;
+    this.atmo.update(dt, { x: cx - vw / 2, y: cy - vh / 2, w: vw, h: vh }, areaAt(cx, cy));
     this.ground(view, visible, nearPiece);
 
     // telegraphs and shockwaves sit on the ground
@@ -206,6 +210,16 @@ export class Renderer {
     }
     g.globalAlpha = 1;
 
+    // lighting: additive glows, then drifting ambient particles
+    const lights: Light[] = [];
+    if (e.phase === 'play') lights.push({ x: p.x, y: p.y - 14, r: 240, color: '255,236,180', a: 0.1 });
+    for (const pc of PIECES) if (pc.light && nearPiece(pc.x, pc.y)) lights.push({ x: pc.x, y: pc.y + (pc.light.dy ?? 0), r: pc.light.r, color: pc.light.color, a: pc.light.a * (0.85 + Math.sin(e.time * 3 + pc.x) * 0.15) });
+    for (const q of e.projectiles) lights.push({ x: q.x, y: q.y - 14, r: q.kind === 'taco' ? 120 : 80, color: q.kind === 'enemy' ? '255,90,90' : '255,220,120', a: 0.35 });
+    for (const q of e.enemies) if (!q.dead && q.role === 'boss' && q.aggro && visible(q.x, q.y)) lights.push({ x: q.x, y: q.y - 30, r: 260, color: '255,60,60', a: 0.16 + Math.sin(e.time * 5) * 0.04 });
+    for (const w of e.waves) lights.push({ x: w.x, y: w.y, r: w.r * 0.9 + 40, color: '255,200,120', a: 0.18 });
+    this.atmo.drawLights(g, lights);
+    this.atmo.drawMotes(g);
+
     // labels go on top so a reward is never hidden behind a tree
     for (const q of e.resources) {
       if (q.dead || !visible(q.x, q.y)) continue;
@@ -253,6 +267,7 @@ export class Renderer {
     }
     g.globalAlpha = 1;
     g.restore();
+    this.atmo.drawScreen(g, this.w, this.h, e.time);
 
     if (p.hp / e.stats.maxHp < 0.3 && e.phase === 'play') {
       const grad = g.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.7);
@@ -267,17 +282,25 @@ export class Renderer {
     const { g, engine: e } = this;
     AREAS.forEach((a, i) => {
       if (a.x > view.x + view.w || a.x + AREA < view.x || a.y > view.y + view.h || a.y + AREA < view.y) return;
-      g.fillStyle = a.ground;
+      g.fillStyle = this.tiles[i];
       g.fillRect(a.x, a.y, AREA, AREA);
       g.save();
       g.beginPath();
       g.rect(a.x, a.y, AREA, AREA);
       g.clip();
-      for (let k = 0; k < 14; k++) {
+      // big soft colour washes break up the repetition of the tile
+      for (let k = 0; k < 16; k++) {
         const bx = a.x + ((k * 617 + i * 211) % AREA);
         const by = a.y + ((k * 389 + i * 97) % AREA);
-        oval(g, bx, by, 150 + (k % 4) * 40, 90 + (k % 3) * 30, a.ground2, 0);
+        const rr = 190 + (k % 4) * 60;
+        const gr = g.createRadialGradient(bx, by, 0, bx, by, rr);
+        gr.addColorStop(0, k % 3 ? a.ground2 : a.detail);
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.globalAlpha = k % 3 ? 0.4 : 0.16;
+        g.fillStyle = gr;
+        g.fillRect(bx - rr, by - rr, rr * 2, rr * 2);
       }
+      g.globalAlpha = 1;
       g.restore();
     });
 
@@ -291,7 +314,7 @@ export class Renderer {
         g.beginPath();
         for (const [dx, h] of [[-6, 8], [0, 12], [6, 7]]) {
           g.moveTo(d.x + dx * 0.4, d.y);
-          g.lineTo(d.x + dx * d.s, d.y - h * d.s);
+          g.lineTo(d.x + dx * d.s + Math.sin(e.time * 1.8 + d.x * 0.04) * 2.2, d.y - h * d.s);
         }
         g.stroke();
       } else if (d.v === 2) oval(g, d.x, d.y, 6 * d.s, 3.5 * d.s, a.detail, 0);

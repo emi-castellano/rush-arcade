@@ -6,12 +6,75 @@ type G = CanvasRenderingContext2D;
 export const INK = '#2b1d2e';
 const TAU = Math.PI * 2;
 
-function paint(g: G, fill: string, line = 3) {
-  g.fillStyle = fill;
+// ---------------------------------------------------------------- shading
+// Every shape is filled with a light → base → shade gradient and outlined in a darkened
+// version of its own colour. Colour tones are cached, so this stays cheap per frame.
+
+interface Tones { hi: string; lo: string; line: string }
+const toneCache = new Map<string, Tones | null>();
+
+const hex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+const mix = (a: number[], b: number[], t: number) => `#${hex(a[0] + (b[0] - a[0]) * t)}${hex(a[1] + (b[1] - a[1]) * t)}${hex(a[2] + (b[2] - a[2]) * t)}`;
+const SHADE = [58, 30, 78];
+const INK_RGB = [43, 29, 46];
+
+function parse(c: string): number[] | null {
+  if (c[0] !== '#') return null;
+  if (c.length === 4) return [parseInt(c[1] + c[1], 16), parseInt(c[2] + c[2], 16), parseInt(c[3] + c[3], 16)];
+  if (c.length === 7) return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+  return null;
+}
+
+export function tones(c: string): Tones | null {
+  let t = toneCache.get(c);
+  if (t !== undefined) return t;
+  const rgb = parse(c);
+  if (!rgb) t = null;
+  else {
+    const lum = (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11) / 255;
+    t = {
+      hi: mix(rgb, [255, 248, 224], lum > 0.8 ? 0.35 : 0.3),
+      lo: mix(rgb, SHADE, lum > 0.8 ? 0.34 : 0.38),
+      line: mix(rgb, INK_RGB, 0.8),
+    };
+  }
+  toneCache.set(c, t);
+  return t;
+}
+
+export const darken = (c: string, t = 0.4) => {
+  const rgb = parse(c);
+  return rgb ? mix(rgb, SHADE, t) : c;
+};
+export const lighten = (c: string, t = 0.4) => {
+  const rgb = parse(c);
+  return rgb ? mix(rgb, [255, 250, 235], t) : c;
+};
+
+/** Fill + outline the current path. `b` = bounding box (x, y, w, h) used to place the light. */
+function paint(g: G, fill: string, line = 3, b?: [number, number, number, number], round = false) {
+  const t = b && tones(fill);
+  if (t && b) {
+    const [x, y, w, h] = b;
+    let grad: CanvasGradient;
+    if (round) {
+      const r = Math.max(w, h) / 2;
+      grad = g.createRadialGradient(x + w * 0.36, y + h * 0.3, r * 0.05, x + w / 2, y + h / 2, r * 1.08);
+      grad.addColorStop(0, t.hi);
+      grad.addColorStop(0.42, fill);
+      grad.addColorStop(1, t.lo);
+    } else {
+      grad = g.createLinearGradient(x, y, x + w * 0.35, y + h);
+      grad.addColorStop(0, t.hi);
+      grad.addColorStop(0.45, fill);
+      grad.addColorStop(1, t.lo);
+    }
+    g.fillStyle = grad;
+  } else g.fillStyle = fill;
   g.fill();
   if (line) {
     g.lineWidth = line;
-    g.strokeStyle = INK;
+    g.strokeStyle = t ? t.line : INK;
     g.stroke();
   }
 }
@@ -19,21 +82,39 @@ function paint(g: G, fill: string, line = 3) {
 export function oval(g: G, x: number, y: number, rx: number, ry: number, fill: string, line = 3, rot = 0) {
   g.beginPath();
   g.ellipse(x, y, rx, ry, rot, 0, TAU);
-  paint(g, fill, line);
+  paint(g, fill, line, [x - rx, y - ry, rx * 2, ry * 2], true);
+  // glossy highlight on the bigger, saturated shapes
+  if (rx > 9 && ry > 7 && line && fill !== INK && fill !== '#ffffff' && fill !== '#fff') {
+    g.beginPath();
+    g.ellipse(x - rx * 0.32, y - ry * 0.5, rx * 0.34, ry * 0.14, rot - 0.4, 0, TAU);
+    g.fillStyle = 'rgba(255,255,255,0.3)';
+    g.fill();
+  }
 }
 
 function box(g: G, x: number, y: number, w: number, h: number, r: number, fill: string, line = 3) {
   g.beginPath();
   g.roundRect(x, y, w, h, r);
-  paint(g, fill, line);
+  paint(g, fill, line, [x, y, w, h]);
+  if (w > 14 && h > 10 && line && fill !== INK) {
+    g.beginPath();
+    g.roundRect(x + 2.5, y + 2, w - 5, Math.min(4, h * 0.2), 3);
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.fill();
+  }
 }
 
-function poly(g: G, pts: number[], fill: string, line = 3) {
+export function poly(g: G, pts: number[], fill: string, line = 3) {
   g.beginPath();
   g.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+  let x0 = pts[0], x1 = pts[0], y0 = pts[1], y1 = pts[1];
+  for (let i = 2; i < pts.length; i += 2) {
+    g.lineTo(pts[i], pts[i + 1]);
+    x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]);
+    y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]);
+  }
   g.closePath();
-  paint(g, fill, line);
+  paint(g, fill, line, [x0, y0, x1 - x0, y1 - y0]);
 }
 
 function stroke(g: G, color: string, width: number, pts: number[]) {
@@ -46,7 +127,21 @@ function stroke(g: G, color: string, width: number, pts: number[]) {
   g.stroke();
 }
 
-export const shadow = (g: G, x: number, y: number, rx: number) => oval(g, x, y, rx, rx * 0.38, 'rgba(30,15,40,0.22)', 0);
+/** Soft contact shadow, pushed slightly away from the light (which sits up-left). */
+export function shadow(g: G, x: number, y: number, rx: number) {
+  g.save();
+  g.translate(x + rx * 0.12, y);
+  g.scale(1, 0.4);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx * 1.05);
+  gr.addColorStop(0, 'rgba(25,10,35,0.42)');
+  gr.addColorStop(0.6, 'rgba(25,10,35,0.22)');
+  gr.addColorStop(1, 'rgba(25,10,35,0)');
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(0, 0, rx * 1.05, 0, TAU);
+  g.fill();
+  g.restore();
+}
 
 /** Weapon drawn along +x, grip at the origin. */
 export function drawWeapon(g: G, id: WeaponId, t = 0) {
