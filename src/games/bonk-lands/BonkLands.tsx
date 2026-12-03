@@ -191,7 +191,6 @@ export default function BonkLands({ onExit }: Props) {
     setMusicOff(!musicOff);
   };
 
-  const hpPct = Math.max(0, Math.min(100, (snap.hp / snap.maxHp) * 100));
   const playing = snap.phase !== 'ready';
   const owned = (Object.keys(WEAPONS) as WeaponId[]).filter((id) => snap.weapons[id]);
   const detail = picked ?? snap.hotbar[snap.active] ?? 'chicken';
@@ -239,11 +238,8 @@ export default function BonkLands({ onExit }: Props) {
       {playing && (
         <>
           <div className={styles.status}>
-            <div className={styles.hpBar} role="meter" aria-label="Health" aria-valuenow={snap.hp} aria-valuemin={0} aria-valuemax={snap.maxHp}>
-              <div className={styles.hpFill} style={{ width: `${hpPct}%` }} />
-              <span>♥ {snap.hp} / {snap.maxHp}</span>
-            </div>
             <div className={styles.stats}>
+              <span title="Health / max health">♥ {snap.hp}/{snap.maxHp}</span>
               <span className={styles.statDmg} title="Hit damage (strength + weapon)">⚔ {snap.attack}</span>
               <span className={styles.statRegen} title="Health regen per second">✚ {snap.regen.toFixed(1)}/s</span>
               <span title="Bosses beaten">♛ {snap.bossesDown}/{AREAS.length}</span>

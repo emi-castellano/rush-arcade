@@ -33,12 +33,12 @@ export const REWARD_NAME: Record<RewardKind, string> = {
 
 /** Min / max reward per area tier. */
 export const REWARD_RANGE: Record<RewardKind, [number, number][]> = {
-  maxHp: [[1, 3], [3, 6], [6, 10], [10, 18]],
-  damage: [[0.3, 0.8], [0.8, 1.5], [1.5, 2.6], [2.2, 4]],
-  regen: [[0.03, 0.1], [0.1, 0.2], [0.15, 0.3], [0.3, 0.5]],
+  maxHp: [[0.5, 1.5], [1, 3], [2, 4], [3, 7]],
+  damage: [[0.1, 0.3], [0.2, 0.6], [0.4, 1], [0.7, 1.5]],
+  regen: [[0.01, 0.04], [0.03, 0.07], [0.05, 0.1], [0.08, 0.18]],
 };
 
-export const RESPAWN = { tree: 45, rock: 60, warrior: 40, special: 90 };
+export const RESPAWN = { tree: 90, rock: 120, warrior: 75, special: 150 };
 
 export interface AreaDef {
   name: string;
@@ -94,10 +94,10 @@ export const AREAS: AreaDef[] = [
   },
 ];
 
-export const RESOURCE_HP = { tree: [36, 95, 200, 380], rock: [55, 140, 290, 540] };
-export const WARRIOR = { hp: [90, 260, 560, 1100], dmg: [11, 21, 36, 55] };
-export const SPECIAL = { hp: [320, 800, 1700, 3300], dmg: [16, 30, 50, 75] };
-export const BOSS = { hp: [1100, 3200, 7500, 16000], dmg: [26, 45, 72, 110] };
+export const RESOURCE_HP = { tree: [60, 150, 320, 600], rock: [90, 220, 450, 850] };
+export const WARRIOR = { hp: [110, 320, 700, 1400], dmg: [12, 24, 40, 62] };
+export const SPECIAL = { hp: [400, 1000, 2200, 4200], dmg: [16, 30, 50, 75] };
+export const BOSS = { hp: [3000, 9000, 22000, 50000], dmg: [34, 60, 95, 145] };
 
 export type WeaponId =
   | 'chicken' | 'pan' | 'baguette' | 'banana' | 'trout' | 'plunger' | 'hammer' | 'disco' | 'taco';

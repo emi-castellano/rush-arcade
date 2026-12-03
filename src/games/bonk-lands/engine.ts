@@ -239,7 +239,7 @@ export class BonkEngine {
   private rollReward(area: number, kinds: RewardKind[]): Reward {
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     const [lo, hi] = REWARD_RANGE[kind][area];
-    const rare = Math.random() < 0.08;
+    const rare = Math.random() < 0.04;
     let amount = rare ? hi * 2 : lo + Math.random() * (hi - lo);
     amount = kind === 'regen' ? Math.round(amount * 100) / 100 : kind === 'damage' ? Math.round(amount * 10) / 10 : Math.round(amount);
     return { kind, amount, rare };
@@ -275,9 +275,9 @@ export class BonkEngine {
           });
         }
       };
-      add('tree', 20);
-      add('rock', 12);
-      scatter(area, 11, taken, 130, rnd).forEach((p, i) => this.enemies.push(this.makeEnemy('warrior', area, p.x, p.y, i % 4 === 3)));
+      add('tree', 8);
+      add('rock', 5);
+      scatter(area, 5, taken, 130, rnd).forEach((p, i) => this.enemies.push(this.makeEnemy('warrior', area, p.x, p.y, i % 3 === 2)));
       const sp = SPECIAL_SPOTS[area];
       this.enemies.push(this.makeEnemy('special', area, sp.x, sp.y));
       const bs = BOSS_SPOTS[area];
@@ -715,7 +715,7 @@ export class BonkEngine {
     this.bossesDown = Math.max(this.bossesDown, e.area + 1);
     this.shake = 16;
     sfx.unlock();
-    this.grant({ kind: 'maxHp', amount: REWARD_RANGE.maxHp[e.area][1] * 2, rare: true });
+    this.grant({ kind: 'maxHp', amount: REWARD_RANGE.maxHp[e.area][1] * 3, rare: true });
     this.stats.damage = Math.round((this.stats.damage + REWARD_RANGE.damage[e.area][1]) * 10) / 10;
     this.player.hp = this.stats.maxHp;
     this.projectiles = this.projectiles.filter((q) => q.kind !== 'enemy');
