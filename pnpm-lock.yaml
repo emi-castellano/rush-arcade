@@ -14,6 +14,9 @@ importers:
       '@fontsource/press-start-2p':
         specifier: ^5.3.0
         version: 5.3.0
+      plinkfx:
+        specifier: 0.3.0
+        version: 0.3.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -439,6 +442,11 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  plinkfx@0.3.0:
+    resolution: {integrity: sha512-SOtJ54SfJG6ptpdnNCOuh5uLWTK/jeZ/GNUumIo2hnfIqI82Bs9lowJNv+GrVWMgJrtnvtvNMp+3j9w+iggIZA==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   postcss@8.5.33:
     resolution: {integrity: sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==}
     engines: {node: ^10 || ^12 || >=14}
@@ -771,6 +779,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  plinkfx@0.3.0: {}
 
   postcss@8.5.33:
     dependencies:

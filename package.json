@@ -17,6 +17,7 @@
   "dependencies": {
     "@fontsource-variable/pixelify-sans": "^5.3.0",
     "@fontsource/press-start-2p": "^5.3.0",
+    "plinkfx": "0.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "0.170.0"

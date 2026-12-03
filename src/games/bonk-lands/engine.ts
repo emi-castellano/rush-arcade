@@ -710,7 +710,7 @@ export class BonkEngine {
       this.stepT -= dt;
       if (this.stepT <= 0) {
         this.stepT = 0.29;
-        sfx.step();
+        sfx.step(this.area);
         this.particles.push({ x: p.x, y: p.y + 12, vx: -p.vx * 0.14, vy: -20, life: 0.35, max: 0.35, size: 5, color: AREAS[this.area].detail, grav: 0 });
       }
     }
