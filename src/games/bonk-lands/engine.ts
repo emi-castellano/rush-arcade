@@ -767,7 +767,7 @@ export class BonkEngine {
   private autoAim(range: number): number | null {
     const p = this.player;
     // melee swings only start once the target is genuinely in reach; no wasted whiffs
-    const reach = range > 150 ? range * 1.15 : range + 8;
+    const reach = range > 150 ? range * 1.15 : range * 0.88;
     let best: number | null = null;
     let bestD = Infinity;
     const consider = (x: number, y: number, r: number, bias: number) => {
@@ -815,6 +815,9 @@ export class BonkEngine {
       p.ky -= Math.sin(p.facing) * 40;
       return;
     }
+    // the target may have shifted since the swing began: re-aim so a swing that started never whiffs
+    const fresh = this.autoAim(w.range);
+    if (fresh !== null) p.facing = fresh;
     this.fx.push({ type: 'slash', x: p.x, y: p.y - 14, a: p.facing, arc: Math.min(w.arc, Math.PI * 2), r: w.range, life: 0.2, max: 0.2, color: crit ? '#ffe45e' : w.color });
     p.kx += Math.cos(p.facing) * 85;
     p.ky += Math.sin(p.facing) * 85;
