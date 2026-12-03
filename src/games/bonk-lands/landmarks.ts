@@ -27,6 +27,8 @@ export interface Piece {
   keep: number;
   solids: Solid[];
   draw: (g: CanvasRenderingContext2D, t: number) => void;
+  /** Describes the 3D model that stands in for this piece. */
+  tag?: { k: string; [key: string]: unknown };
   /** Standing inside heals the hero. */
   heal?: { r: number };
   /** Optional glow added by the lighting pass. */
@@ -330,7 +332,7 @@ function wall(area: number, lx: number, ly: number, w: number, h: number, th: Th
       for (let k = 0; k < 6; k++) oval(g, vx + Math.sin(k * 1.7) * 6, base - height * 0.85 + k * (height * 0.14), 4.5, 3, k % 2 ? '#56b04a' : '#3f8f3c', 0, 0.6);
     }
   });
-  return { layer: 'tall', y: y + h, x, area, keep: 0, solids: [{ k: 'r', x, y, w, h }], draw: (g) => draw(g) };
+  return { layer: 'tall', y: y + h, x, area, keep: 0, solids: [{ k: 'r', x, y, w, h }], draw: (g) => draw(g), tag: { k: 'wall', w, h, height, th, seed } };
 }
 
 /** A fluted column made of stacked drums; broken ones end in a jagged fracture. */
@@ -373,7 +375,7 @@ function pillar(area: number, lx: number, ly: number, r: number, H: number, th: 
     oval(g, x - r * 0.4, y - 8, r * 0.9, 5, th.moss, 0); oval(g, x + r * 0.5, y - 12, r * 0.6, 4, th.moss, 0);
     g.strokeStyle = '#3f8f3c'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(x + r * 0.6, y - 6); g.bezierCurveTo(x - r, y - H * 0.3, x + r, y - H * 0.5, x - r * 0.3, y - H * 0.7); g.stroke();
   });
-  return { layer: 'tall', y, x, area, keep: r + 30, solids: [{ k: 'e', x, y, rx: r, ry: r * 0.55 }], draw: (g) => draw(g) };
+  return { layer: 'tall', y, x, area, keep: r + 30, solids: [{ k: 'e', x, y, rx: r, ry: r * 0.55 }], draw: (g) => draw(g), tag: { k: 'pillar', r, H, th, broken, seed } };
 }
 
 /** Fallen masonry: tumbled blocks and stone chips. */
@@ -435,6 +437,7 @@ function boulders(area: number, lx: number, ly: number, colors: [string, string]
     layer: 'tall', y: y + 14, x, area, keep: 100,
     solids: rocks.map((r) => ({ k: 'e', x: x + r.dx, y: y + r.dy, rx: r.r * 0.85, ry: r.r * 0.5 }) as Solid),
     draw: (g) => draw(g),
+    tag: { k: 'boulders', rocks, colors, style },
   };
 }
 
@@ -533,7 +536,7 @@ function spring(area: number, lx: number, ly: number, color: string, stone: stri
     g.save(); g.translate(0, 0); g.beginPath(); g.ellipse(x, y, R - 25, (R - 25) * 0.58, 0, 0, TAU); g.fillStyle = gr; g.fill(); g.restore();
   });
   const ground: Piece = {
-    layer: 'ground', y, x, area, keep: R + 60, solids: [], heal: { r: R - 4 },
+    layer: 'ground', y, x, area, keep: R + 60, solids: [], heal: { r: R - 4 }, tag: { k: 'spring', R, rune },
     light: { r: 190, color: [1, 3, 5].map((i) => parseInt(rune.slice(i, i + 2), 16)).join(','), a: 0.34 },
     draw: (g, t) => {
       base(g);
@@ -557,7 +560,7 @@ function spring(area: number, lx: number, ly: number, color: string, stone: stri
     },
   };
   const core: Piece = {
-    layer: 'tall', y: y + 6, x, area, keep: 0, solids: [{ k: 'e', x, y, rx: 15, ry: 8 }],
+    layer: 'tall', y: y + 6, x, area, keep: 0, solids: [{ k: 'e', x, y, rx: 15, ry: 8 }], tag: { k: 'springcore', stone, rune, color },
     draw: (g, t) => {
       shade(g, x, y + 6, 26);
       poly(g, [x - 14, y + 4, x - 10, y - 26, x, y - 40, x + 10, y - 26, x + 14, y + 4], stone, 3);
@@ -634,7 +637,7 @@ function palm(area: number, lx: number, ly: number, lean: number): Piece {
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'tall', y, x, area, keep: 40,
+    layer: 'tall', y, x, area, keep: 40, tag: { k: 'palm', lean },
     solids: [{ k: 'e', x, y, rx: 9, ry: 6 }],
     draw: (g, t) => {
       shade(g, x, y + 3, 24);
@@ -675,7 +678,7 @@ function pyramid(area: number, lx: number, ly: number, s: number): Piece {
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'tall', y, x, area, keep: 190 * s,
+    layer: 'tall', y, x, area, keep: 190 * s, tag: { k: 'pyramid', s },
     solids: [{ k: 'e', x, y: y - 14 * s, rx: 118 * s, ry: 36 * s }],
     draw: (g) => {
       shade(g, x + 10, y + 6, 150 * s);
@@ -744,7 +747,7 @@ function igloo(area: number, lx: number, ly: number): Piece {
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'tall', y, x, area, keep: 110,
+    layer: 'tall', y, x, area, keep: 110, tag: { k: 'igloo' },
     solids: [{ k: 'e', x, y: y - 6, rx: 62, ry: 26 }],
     draw: (g) => {
       shade(g, x, y + 4, 80);
@@ -785,7 +788,7 @@ function snowman(area: number, lx: number, ly: number): Piece {
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'tall', y, x, area, keep: 30,
+    layer: 'tall', y, x, area, keep: 30, tag: { k: 'snowman' },
     solids: [{ k: 'e', x, y, rx: 14, ry: 8 }],
     draw: (g) => {
       shade(g, x, y + 4, 24);
@@ -807,7 +810,7 @@ function crystal(area: number, lx: number, ly: number, h: number, color: [string
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'tall', y, x, area, keep: 60,
+    layer: 'tall', y, x, area, keep: 60, tag: { k: 'crystal', h, color },
     solids: [{ k: 'e', x, y, rx: 20, ry: 10 }],
     light: { r: 120, color: '120,210,255', a: 0.32, dy: -h * 0.5 },
     draw: (g, t) => {
@@ -826,7 +829,7 @@ function spire(area: number, lx: number, ly: number, h: number): Piece {
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'tall', y, x, area, keep: 60,
+    layer: 'tall', y, x, area, keep: 60, tag: { k: 'spire', h },
     solids: [{ k: 'e', x, y, rx: 20, ry: 10 }],
     light: { r: 100, color: '255,120,40', a: 0.2, dy: -h * 0.4 },
     draw: (g, t) => {
@@ -849,7 +852,7 @@ function vent(area: number, lx: number, ly: number): Piece {
   const x = a.x + lx;
   const y = a.y + ly;
   return {
-    layer: 'ground', y, x, area, keep: 0, solids: [],
+    layer: 'ground', y, x, area, keep: 0, solids: [], tag: { k: 'vent' },
     light: { r: 110, color: '255,130,40', a: 0.36 },
     draw: (g, t) => {
       oval(g, x, y, 30, 14, '#2e2236', 3);

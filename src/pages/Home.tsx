@@ -71,7 +71,7 @@ function BonkArt() {
   useEffect(() => {
     let dead = false;
     void (async () => {
-      const { drawCardArt } = await import('../games/bonk-lands/render');
+      const { drawCardArt } = await import('../games/bonk-lands/cardart');
       if (!dead && ref.current) drawCardArt(ref.current);
     })();
     return () => {

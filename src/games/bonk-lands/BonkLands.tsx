@@ -40,7 +40,6 @@ export default function BonkLands({ onExit }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const renderer = new Renderer(canvas, engine);
-    rendererRef.current = renderer;
     const fit = () => {
       const r = canvas.getBoundingClientRect();
       renderer.resize(r.width, r.height, window.devicePixelRatio || 1);
@@ -87,6 +86,7 @@ export default function BonkLands({ onExit }: Props) {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      renderer.dispose();
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onHide);
       engine.save();
