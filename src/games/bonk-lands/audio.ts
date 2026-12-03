@@ -58,6 +58,7 @@ export const sfx = {
     if (crit) { T('triangle', 1568, 0.18, 0.1, 2400); T('sine', 2093, 0.3, 0.07, undefined, 0.04); }
   },
   pickup: (i: number, rare = false) => T(rare ? 'triangle' : 'sine', 880 * Math.pow(2, scale[i % scale.length] / 12), 0.12, 0.09, undefined, 0, 0.002),
+  quest: () => [0, 4, 7, 12, 16].forEach((s, i) => { T('triangle', 523 * Math.pow(2, s / 12), 0.3, 0.12, undefined, i * 0.07); T('sine', 1046 * Math.pow(2, s / 12), 0.35, 0.05, undefined, i * 0.07); }),
   heartbeat: () => { T('sine', 70, 0.14, 0.3, 45); T('sine', 62, 0.16, 0.24, 40, 0.16); },
   combo: (tier: number) => [0, 4, 7, 12].slice(0, 2 + Math.min(2, tier)).forEach((s, i) => T('triangle', 523 * Math.pow(2, (s + tier) / 12), 0.28, 0.12, undefined, i * 0.07)),
   bong: () => {

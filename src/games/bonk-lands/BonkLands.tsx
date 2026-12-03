@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AREAS, HOTBAR_SIZE, WEAPONS, weaponDamage, type WeaponId } from './config';
+import { AREAS, ATTACK_SLOW, HOTBAR_SIZE, WEAPONS, weaponDamage, type WeaponId } from './config';
 import { BonkEngine } from './engine';
 import { Renderer } from './render';
 import { drawWeaponIcon } from './art';
@@ -248,13 +248,27 @@ export default function BonkLands({ onExit }: Props) {
             </div>
           </div>
 
-          {snap.combo >= 2 && (
-            <div className={styles.combo}>
-              <b key={snap.combo} className={styles.comboNum}>x{snap.combo}</b>
-              <span>COMBO</span>
-              <i><u style={{ width: `${snap.comboFrac * 100}%` }} /></i>
+          <div className={styles.side}>
+            <div className={styles.quests}>
+              {snap.quests.map((q) => (
+                <div key={q.id} className={`${styles.quest} ${q.progress / q.target > 0.7 ? styles.questHot : ''}`}>
+                  <div className={styles.questTop}>
+                    <span>{q.label}</span>
+                    <em style={{ background: q.color }}>{q.reward}</em>
+                  </div>
+                  <i><u style={{ width: `${Math.min(100, (q.progress / q.target) * 100)}%` }} /></i>
+                  <small>{Math.min(q.progress, q.target)}/{q.target}</small>
+                </div>
+              ))}
             </div>
-          )}
+            {snap.combo >= 2 && (
+              <div className={styles.combo}>
+                <b key={snap.combo} className={styles.comboNum}>x{snap.combo}</b>
+                <span>COMBO</span>
+                <i><u style={{ width: `${snap.comboFrac * 100}%` }} /></i>
+              </div>
+            )}
+          </div>
           {snap.callout && <div key={snap.callout.id} className={styles.callout}>{snap.callout.text}</div>}
 
           <div className={styles.corner}>
@@ -366,7 +380,7 @@ export default function BonkLands({ onExit }: Props) {
               ))}
             </div>
             <p className={styles.detail}>
-              <b>{WEAPONS[detail].name}</b> — {WEAPONS[detail].blurb} Weapon damage {weaponDamage(detail, snap.weapons[detail] ?? 1)}, every {WEAPONS[detail].cooldown}s.
+              <b>{WEAPONS[detail].name}</b> — {WEAPONS[detail].blurb} Weapon damage {weaponDamage(detail, snap.weapons[detail] ?? 1)}, every {(WEAPONS[detail].cooldown * ATTACK_SLOW).toFixed(2)}s.
             </p>
             <p className={styles.hint}>{picked ? 'Now tap a hot bar slot to put it there.' : 'Pick a weapon, then a slot. Tap a filled slot to empty it.'}</p>
             <div className={styles.slotRow}>

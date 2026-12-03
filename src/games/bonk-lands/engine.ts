@@ -142,6 +142,27 @@ export interface Orb {
   rare: boolean;
 }
 
+export type QuestKind = 'tree' | 'rock' | 'warrior' | 'crit' | 'combo' | 'special';
+
+export interface Quest {
+  id: number;
+  kind: QuestKind;
+  target: number;
+  progress: number;
+  reward: Reward;
+}
+
+const QUEST_KINDS: QuestKind[] = ['tree', 'rock', 'warrior', 'crit', 'combo', 'special'];
+export const questLabel = (q: Pick<Quest, 'kind' | 'target'>) =>
+  ({
+    tree: `Chop ${q.target} trees`,
+    rock: `Mine ${q.target} rocks`,
+    warrior: `Bonk ${q.target} warriors`,
+    crit: `Land ${q.target} critical hits`,
+    combo: `Reach a x${q.target} combo`,
+    special: 'Defeat a ★ special warrior',
+  })[q.kind];
+
 export type Phase = 'ready' | 'play' | 'dead' | 'victory';
 
 export interface Snapshot {
@@ -162,6 +183,7 @@ export interface Snapshot {
   combo: number;
   comboFrac: number;
   callout: { text: string; id: number } | null;
+  quests: { id: number; label: string; progress: number; target: number; reward: string; color: string }[];
   banner: { title: string; sub: string; id: number } | null;
   hasSave: boolean;
 }
@@ -224,6 +246,8 @@ export class BonkEngine {
   hurtFlash = 0;
   pulse = 0;
   // game feel
+  quests: Quest[] = [];
+  private questId = 0;
   private hitStop = 0;
   private slow = 0;
   private combo = 0;
@@ -292,6 +316,7 @@ export class BonkEngine {
       combo: this.combo,
       comboFrac: this.combo ? Math.max(0, this.comboT / COMBO_TIME) : 0,
       callout: this.callout,
+      quests: this.quests.map((q) => ({ id: q.id, label: questLabel(q), progress: q.progress, target: q.target, reward: `${fmtReward(q.reward)} ${REWARD_NAME[q.reward.kind]}`, color: REWARD_COLOR[q.reward.kind] })),
       banner: this.banner,
       hasSave: this.hasSave,
     };
@@ -359,6 +384,8 @@ export class BonkEngine {
     this.bossesDown = save ? save.bossesDown : 0;
     this.populate();
     this.resetPlayer();
+    this.quests = [];
+    while (this.quests.length < 3) this.quests.push(this.newQuest(this.quests.map((q) => q.kind)));
     this.phase = 'play';
     this.paused = false;
     this.inventory = false;
@@ -577,8 +604,43 @@ export class BonkEngine {
     this.fx.push({ type: 'star', x, y, a: Math.random() * Math.PI, arc: 0, r, life: 0.22, max: 0.22, color });
   }
 
+  private newQuest(avoid: QuestKind[]): Quest {
+    const pool = QUEST_KINDS.filter((k) => !avoid.includes(k));
+    const kind = pool[Math.floor(Math.random() * pool.length)];
+    const tier = Math.min(AREAS.length - 1, this.bossesDown, this.area);
+    const target = {
+      tree: 4 + tier * 2, rock: 3 + tier * 2, warrior: 3 + tier * 2, crit: 5 + tier * 3, combo: 8 + tier * 6, special: 1,
+    }[kind];
+    const rk = (['maxHp', 'damage', 'regen'] as RewardKind[])[Math.floor(Math.random() * 3)];
+    const amount = REWARD_RANGE[rk][tier][1] * (kind === 'special' ? 4 : 3);
+    return {
+      id: ++this.questId, kind, target, progress: 0,
+      reward: { kind: rk, amount: rk === 'regen' ? Math.round(amount * 100) / 100 : rk === 'damage' ? Math.round(amount * 10) / 10 : Math.round(amount), rare: true },
+    };
+  }
+
+  private questEvent(kind: QuestKind, value = 1) {
+    let changed = false;
+    this.quests = this.quests.map((q) => {
+      if (q.kind !== kind) return q;
+      changed = true;
+      q.progress = kind === 'combo' ? Math.max(q.progress, value) : q.progress + value;
+      if (q.progress < q.target) return q;
+      // done: bank the reward, celebrate, roll a fresh goal
+      this.grant(q.reward, this.player.x, this.player.y - 30);
+      this.callout = { text: 'QUEST COMPLETE!', id: (this.callout?.id ?? 0) + 1 };
+      this.calloutT = 1.8;
+      this.flash = Math.max(this.flash, 0.3);
+      this.ring(this.player.x, this.player.y, 140, '#ffd23f', 0.7);
+      sfx.quest();
+      return this.newQuest(this.quests.filter((o) => o !== q).map((o) => o.kind));
+    });
+    if (changed) this.emit();
+  }
+
   private bumpCombo() {
     this.combo++;
+    this.questEvent('combo', this.combo);
     this.comboT = COMBO_TIME;
     const hit = MILESTONES.find(([n]) => n === this.combo);
     if (hit) {
@@ -793,6 +855,7 @@ export class BonkEngine {
       this.burst(q.x, q.y - 8, a.rock[0], 26, 240);
     }
     q.dead = RESPAWN[q.type];
+    this.questEvent(q.type);
     this.ring(q.x, q.y - 10, 70, q.type === 'tree' ? '#8be28f' : '#d7dcea');
     this.hitStop = Math.max(this.hitStop, 0.08);
     this.bumpCombo();
@@ -823,6 +886,7 @@ export class BonkEngine {
     e.flash = 0.12;
     e.squash = 1;
     this.kick(dir, crit ? 9 : 4);
+    if (crit) this.questEvent('crit');
     this.hitStop = Math.max(this.hitStop, crit ? 0.075 : 0.035);
     this.star(e.x - Math.cos(dir) * e.r * 0.4, e.y - e.r * 0.8, crit ? 46 : 28, crit ? '#ffe45e' : '#ffffff');
     if (crit) {
@@ -849,6 +913,7 @@ export class BonkEngine {
     this.ring(e.x, e.y - e.r * 0.6, e.role === 'boss' ? 200 : 90, e.role === 'boss' ? a.boss.cloth : '#ffffff', e.role === 'boss' ? 0.8 : 0.45);
     this.hitStop = Math.max(this.hitStop, e.role === 'boss' ? 0.22 : 0.1);
     if (e.role !== 'boss') this.bumpCombo();
+    if (e.role !== 'boss') this.questEvent(e.role);
     if (e.role === 'warrior') {
       e.dead = RESPAWN.warrior;
       if (e.reward) this.grant(e.reward, e.x, e.y - e.r);
