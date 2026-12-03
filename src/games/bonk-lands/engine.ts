@@ -147,7 +147,7 @@ function loadSave(): SaveData | null {
 
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-export const fmtReward = (r: Reward) => (r.kind === 'regen' ? `+${r.amount.toFixed(1)}/s` : `+${r.amount}`);
+export const fmtReward = (r: Reward) => (r.kind === 'regen' ? `+${r.amount.toFixed(2)}/s` : `+${r.amount}`);
 
 export class BonkEngine {
   phase: Phase = 'ready';
@@ -176,9 +176,6 @@ export class BonkEngine {
   // input
   private keys = new Set<string>();
   joy = { x: 0, y: 0 };
-  attackHeld = false;
-  /** World-space mouse aim; null when attacking by keyboard / touch (auto-aim). */
-  aim: { x: number; y: number } | null = null;
 
   private banner: Snapshot['banner'] = null;
   private bannerT = 0;
@@ -244,7 +241,7 @@ export class BonkEngine {
     const [lo, hi] = REWARD_RANGE[kind][area];
     const rare = Math.random() < 0.08;
     let amount = rare ? hi * 2 : lo + Math.random() * (hi - lo);
-    amount = kind === 'regen' ? Math.round(amount * 10) / 10 : Math.round(amount);
+    amount = kind === 'regen' ? Math.round(amount * 100) / 100 : kind === 'damage' ? Math.round(amount * 10) / 10 : Math.round(amount);
     return { kind, amount, rare };
   }
 
@@ -254,7 +251,7 @@ export class BonkEngine {
       role, ranged, area, homeX: x, homeY: y, x, y,
       r: role === 'boss' ? 52 : role === 'special' ? 26 : 19,
       hp: table.hp[area], maxHp: table.hp[area], dmg: table.dmg[area],
-      speed: role === 'boss' ? 105 : role === 'special' ? 150 : 120 + area * 8,
+      speed: role === 'boss' ? 120 : role === 'special' ? 165 : 140 + area * 10,
       reward: null, dead: 0, aggro: false, facing: Math.PI / 2, cooldown: 1, windup: 0, move: 'hit', charge: 0,
       kx: 0, ky: 0, flash: 0, grow: 1, walk: Math.random() * 6, wanderX: x, wanderY: y, wanderT: Math.random() * 3,
       attackCount: 0,
@@ -360,8 +357,6 @@ export class BonkEngine {
   clearInput() {
     this.keys.clear();
     this.joy = { x: 0, y: 0 };
-    this.attackHeld = false;
-    this.aim = null;
   }
 
   select(i: number) {
@@ -527,12 +522,12 @@ export class BonkEngine {
         this.resolveSwing();
       }
     }
-    if ((this.attackHeld || k.has('Space')) && p.cooldown <= 0) this.startAttack();
+    if (p.cooldown <= 0) this.startAttack();
   }
 
   private autoAim(range: number): number | null {
     const p = this.player;
-    const reach = Math.max(range * 1.5, 130);
+    const reach = Math.max(range * 1.15, 90);
     let best: number | null = null;
     let bestD = Infinity;
     const consider = (x: number, y: number, r: number, bias: number) => {
@@ -552,8 +547,9 @@ export class BonkEngine {
     const id = this.weapon;
     const w = WEAPONS[id];
     if (id === 'banana' && this.projectiles.some((q) => q.kind === 'banana')) return;
-    if (this.aim) p.facing = Math.atan2(this.aim.y - p.y, this.aim.x - p.x);
-    else p.facing = this.autoAim(w.range) ?? p.facing;
+    const target = this.autoAim(w.range);
+    if (target === null) return;
+    p.facing = target;
     p.cooldown = w.cooldown;
     p.swingDur = Math.min(0.3, w.cooldown * 0.8);
     p.swing = p.swingDur;
@@ -645,7 +641,7 @@ export class BonkEngine {
 
   private grant(r: Reward) {
     const p = this.player;
-    this.stats[r.kind] = Math.round((this.stats[r.kind] + r.amount) * 10) / 10;
+    this.stats[r.kind] = Math.round((this.stats[r.kind] + r.amount) * 100) / 100;
     if (r.kind === 'maxHp') p.hp = Math.min(this.stats.maxHp, p.hp + r.amount);
     this.floaters.push({
       x: p.x, y: p.y - 62, text: `${fmtReward(r)} ${REWARD_NAME[r.kind]}${r.rare ? '!!' : ''}`,
@@ -720,7 +716,7 @@ export class BonkEngine {
     this.shake = 16;
     sfx.unlock();
     this.grant({ kind: 'maxHp', amount: REWARD_RANGE.maxHp[e.area][1] * 2, rare: true });
-    this.stats.damage += REWARD_RANGE.damage[e.area][1];
+    this.stats.damage = Math.round((this.stats.damage + REWARD_RANGE.damage[e.area][1]) * 10) / 10;
     this.player.hp = this.stats.maxHp;
     this.projectiles = this.projectiles.filter((q) => q.kind !== 'enemy');
     this.waves = [];
@@ -813,7 +809,7 @@ export class BonkEngine {
     e.cooldown -= dt;
 
     const d = dist(e.x, e.y, p.x, p.y);
-    const sight = e.role === 'boss' ? 330 : e.role === 'special' ? 230 : 200;
+    const sight = e.role === 'boss' ? 380 : e.role === 'special' ? 270 : 250;
     const leash = e.role === 'boss' ? 560 : 520;
     const reachable = this.phase === 'play' && areaAt(p.x, p.y) === e.area;
     if (!e.aggro && reachable && d < sight) this.alert(e);
@@ -869,7 +865,7 @@ export class BonkEngine {
         speed *= 0.7;
       } else if (d < (e.ranged ? 220 : reach - 6)) return;
     } else {
-      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.12 * dt);
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.2 * dt);
       e.wanderT -= dt;
       if (e.wanderT <= 0) {
         e.wanderT = 2 + Math.random() * 3;
@@ -902,7 +898,7 @@ export class BonkEngine {
       e.windup = e.move === 'slam' ? 0.85 : 0.7;
     } else {
       e.move = e.role === 'special' && ++e.attackCount % 3 === 0 ? 'volley' : 'hit';
-      e.windup = e.role === 'special' ? 0.45 : 0.5;
+      e.windup = e.role === 'special' ? 0.4 : 0.4;
     }
   }
 
@@ -919,7 +915,7 @@ export class BonkEngine {
     const p = this.player;
     const d = dist(e.x, e.y, p.x, p.y);
     const dir = Math.atan2(p.y - e.y, p.x - e.x);
-    e.cooldown = e.role === 'boss' ? 1.5 : e.role === 'special' ? 1.1 : 1.4;
+    e.cooldown = e.role === 'boss' ? 1.1 : e.role === 'special' ? 0.85 : 1.0;
     if (e.move === 'slam') {
       sfx.slam();
       this.shake = Math.max(this.shake, 12);

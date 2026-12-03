@@ -2,21 +2,26 @@ import { synth } from '../../lib/synth';
 import { getMusicMuted, setMusicMuted } from '../../lib/storage';
 import type { WeaponId } from './config';
 
-const jitter = (f: number) => f * (0.92 + Math.random() * 0.16);
+const jitter = (f: number) => f * (0.95 + Math.random() * 0.1);
+const T = synth.tone.bind(synth);
+const N = synth.burst.bind(synth);
+/** Soft pitched "pop": sine body + a quiet harmonic, so hits feel round rather than buzzy. */
+const pop = (f: number, vol = 0.22, dur = 0.12) => {
+  T('sine', f, dur, vol, f * 0.55);
+  T('triangle', f * 2, dur * 0.6, vol * 0.25, f);
+};
+const scale = [0, 2, 4, 7, 9, 12];
 
 const SWING: Record<WeaponId, () => void> = {
-  chicken: () => {
-    synth.tone('sawtooth', jitter(900), 0.13, 0.07, 1500);
-    synth.tone('square', jitter(1500), 0.09, 0.03, 800, 0.08);
-  },
-  pan: () => synth.burst(0.14, 0.16, 700, 1.2, 0, 'bandpass', 300),
-  baguette: () => synth.burst(0.11, 0.16, 1500, 1.4, 0, 'bandpass', 600),
-  banana: () => { synth.tone('triangle', 420, 0.25, 0.12, 900); synth.tone('triangle', 900, 0.25, 0.08, 420, 0.22); },
-  trout: () => { synth.burst(0.16, 0.2, 900, 0.8, 0, 'lowpass', 300); synth.tone('sine', 180, 0.12, 0.1, 90); },
-  plunger: () => { synth.tone('sine', 160, 0.12, 0.3, 620); synth.burst(0.08, 0.18, 1800, 1.5); },
-  hammer: () => { synth.burst(0.2, 0.2, 500, 1, 0, 'bandpass', 200); synth.tone('square', 300, 0.18, 0.06, 900); },
-  disco: () => { synth.tone('sawtooth', jitter(520), 0.12, 0.08, 1200); synth.tone('sine', jitter(1040), 0.1, 0.06, 2000); },
-  taco: () => { synth.burst(0.3, 0.45, 800, 0.7, 0, 'lowpass', 120); synth.tone('sine', 150, 0.22, 0.25, 50); },
+  chicken: () => { T('triangle', jitter(700), 0.1, 0.07, 1300); T('sine', jitter(1400), 0.06, 0.03, 900, 0.05); },
+  pan: () => { N(0.12, 0.1, 600, 1, 0, 'lowpass', 250); T('sine', 130, 0.1, 0.1, 80); },
+  baguette: () => N(0.13, 0.1, 1800, 0.8, 0, 'bandpass', 700),
+  banana: () => { T('sine', 400, 0.22, 0.07, 800); T('sine', 800, 0.22, 0.05, 400, 0.2); },
+  trout: () => { N(0.14, 0.12, 800, 0.7, 0, 'lowpass', 250); T('sine', 170, 0.1, 0.08, 90); },
+  plunger: () => { T('sine', 200, 0.1, 0.16, 520); N(0.05, 0.08, 2200, 1); },
+  hammer: () => { N(0.18, 0.12, 500, 0.8, 0, 'lowpass', 160); T('sine', 110, 0.16, 0.14, 55); },
+  disco: () => { T('triangle', jitter(660), 0.12, 0.06, 1400); T('sine', jitter(1320), 0.14, 0.04, 2200); },
+  taco: () => { N(0.25, 0.25, 700, 0.6, 0, 'lowpass', 120); T('sine', 140, 0.2, 0.2, 50); },
 };
 
 export const sfx = {
@@ -25,69 +30,72 @@ export const sfx = {
   setMuted: (m: boolean) => synth.setMuted(m),
 
   swing: (w: WeaponId) => SWING[w](),
-  step: () => synth.burst(0.035, 0.06, 500 + Math.random() * 350, 2),
+  step: () => N(0.04, 0.025, 380 + Math.random() * 200, 0.8, 0, 'lowpass', 200),
   chop: () => {
-    synth.burst(0.08, 0.35, jitter(900), 3);
-    synth.tone('triangle', jitter(230), 0.1, 0.28, 110);
+    N(0.06, 0.18, jitter(1100), 1.5, 0, 'bandpass', 500);
+    T('sine', jitter(190), 0.12, 0.2, 90);
+    T('triangle', jitter(380), 0.05, 0.06, 200);
   },
   mine: () => {
-    synth.tone('square', jitter(1750), 0.06, 0.09, 1200);
-    synth.tone('triangle', jitter(2600), 0.12, 0.08);
-    synth.burst(0.07, 0.28, 2600, 2);
+    T('sine', jitter(1500), 0.12, 0.09, 1100);
+    T('sine', jitter(2250), 0.18, 0.05);
+    N(0.04, 0.12, 3000, 2);
   },
   treeFall: () => {
-    synth.tone('sawtooth', 190, 0.4, 0.08, 70);
-    synth.burst(0.35, 0.3, 700, 0.8, 0.18, 'lowpass', 120);
-    synth.burst(0.25, 0.12, 4000, 1, 0.05);
+    T('sine', 170, 0.45, 0.14, 55);
+    N(0.4, 0.18, 900, 0.6, 0.12, 'lowpass', 150);
+    [0, 0.05, 0.1].forEach((d) => N(0.06, 0.08, jitter(2500), 1, d));
   },
   rockBreak: () => {
-    synth.burst(0.35, 0.55, 1400, 0.7, 0, 'lowpass', 100);
-    [0.07, 0.13, 0.2].forEach((d) => synth.burst(0.05, 0.2, jitter(1900), 3, d));
+    N(0.3, 0.3, 1500, 0.6, 0, 'lowpass', 120);
+    T('sine', 90, 0.3, 0.22, 40);
+    [0.06, 0.12, 0.19].forEach((d) => N(0.05, 0.1, jitter(2200), 2, d));
   },
-  hit: () => {
-    synth.burst(0.07, 0.4, jitter(1100), 1.2);
-    synth.tone('sine', jitter(190), 0.1, 0.3, 70);
-  },
+  hit: () => { N(0.06, 0.22, jitter(1200), 1, 0, 'lowpass', 500); pop(jitter(240), 0.2, 0.1); },
   bong: () => {
-    synth.tone('triangle', 392, 0.45, 0.28, 380);
-    synth.tone('sine', 1013, 0.35, 0.12, 990);
-    synth.burst(0.05, 0.3, 1200, 1);
+    T('sine', 392, 0.5, 0.2, 385);
+    T('sine', 1180, 0.4, 0.07, 1160);
+    T('triangle', 196, 0.3, 0.1);
   },
-  squeak: () => synth.tone('square', jitter(1100), 0.12, 0.08, 1900),
-  splat: () => synth.burst(0.14, 0.35, 700, 1, 0, 'lowpass', 150),
-  boom: () => {
-    synth.burst(0.45, 0.55, 1100, 0.6, 0, 'lowpass', 70);
-    synth.tone('sine', 100, 0.45, 0.35, 30);
-  },
-  hurt: () => {
-    synth.tone('sawtooth', jitter(340), 0.16, 0.14, 180);
-    synth.tone('square', jitter(260), 0.12, 0.07, 140, 0.05);
-  },
-  enemyAlert: () => { synth.tone('square', 300, 0.08, 0.08, 460); synth.tone('square', 460, 0.1, 0.08, 620, 0.08); },
-  enemySwing: () => synth.burst(0.1, 0.12, 600, 1, 0, 'bandpass', 250),
-  enemyShoot: () => synth.tone('triangle', 500, 0.14, 0.1, 220),
+  squeak: () => { T('sine', jitter(1300), 0.1, 0.07, 2100); T('sine', jitter(1950), 0.1, 0.03, 3000); },
+  splat: () => N(0.16, 0.2, 800, 0.8, 0, 'lowpass', 180),
+  boom: () => { N(0.5, 0.4, 1200, 0.5, 0, 'lowpass', 70); T('sine', 90, 0.5, 0.3, 28); },
+  hurt: () => { T('triangle', jitter(300), 0.18, 0.14, 140); N(0.08, 0.14, 700, 1, 0, 'lowpass', 300); },
+  enemyAlert: () => { T('triangle', 330, 0.09, 0.08, 480); T('triangle', 495, 0.12, 0.08, 660, 0.09); },
+  enemySwing: () => N(0.1, 0.09, 700, 0.8, 0, 'bandpass', 300),
+  enemyShoot: () => T('sine', 520, 0.15, 0.1, 230),
   enemyDie: () => {
-    synth.tone('square', jitter(600), 0.25, 0.1, 120);
-    synth.burst(0.18, 0.2, 1500, 1, 0.06, 'lowpass', 300);
+    T('triangle', jitter(480), 0.28, 0.1, 110);
+    T('sine', jitter(240), 0.3, 0.1, 60);
+    N(0.14, 0.12, 1800, 0.8, 0.05, 'lowpass', 400);
   },
-  reward: () => [660, 880, 1320].forEach((f, i) => synth.tone('triangle', f, 0.14, 0.14, undefined, i * 0.06)),
-  rare: () => [660, 880, 1100, 1320, 1760].forEach((f, i) => synth.tone('square', f, 0.14, 0.08, undefined, i * 0.055)),
-  newWeapon: () => [523, 659, 784, 1047].forEach((f, i) => synth.tone('square', f, 0.24, 0.12, undefined, i * 0.11)),
-  upgrade: () => { synth.tone('sawtooth', 220, 0.4, 0.09, 1320); [1047, 1319, 1568].forEach((f) => synth.tone('triangle', f, 0.4, 0.1, undefined, 0.38)); },
+  reward: () => [0, 4, 7].forEach((s, i) => T('sine', 660 * Math.pow(2, s / 12), 0.2, 0.1, undefined, i * 0.06)),
+  rare: () => [0, 4, 7, 12, 16].forEach((s, i) => {
+    T('sine', 660 * Math.pow(2, s / 12), 0.25, 0.1, undefined, i * 0.06);
+    T('triangle', 1320 * Math.pow(2, s / 12), 0.2, 0.03, undefined, i * 0.06);
+  }),
+  newWeapon: () => [0, 4, 7, 12].forEach((s, i) => {
+    T('triangle', 523 * Math.pow(2, s / 12), 0.3, 0.1, undefined, i * 0.1);
+    T('sine', 1046 * Math.pow(2, s / 12), 0.3, 0.04, undefined, i * 0.1);
+  }),
+  upgrade: () => {
+    T('sine', 220, 0.4, 0.08, 1320);
+    [0, 4, 7].forEach((s) => T('triangle', 1047 * Math.pow(2, s / 12), 0.4, 0.08, undefined, 0.38));
+  },
   bossRoar: () => {
-    synth.tone('sawtooth', 130, 0.9, 0.22, 55);
-    synth.tone('sawtooth', 137, 0.9, 0.18, 58);
-    synth.burst(0.8, 0.3, 600, 0.8, 0, 'lowpass', 150);
+    T('sawtooth', 100, 0.9, 0.1, 50);
+    T('sine', 70, 0.9, 0.2, 45);
+    N(0.8, 0.2, 500, 0.7, 0, 'lowpass', 120);
   },
-  slam: () => { synth.burst(0.5, 0.6, 500, 0.7, 0, 'lowpass', 50); synth.tone('sine', 80, 0.5, 0.45, 28); },
+  slam: () => { N(0.5, 0.4, 500, 0.6, 0, 'lowpass', 50); T('sine', 80, 0.5, 0.35, 28); },
   unlock: () => {
-    synth.burst(1.1, 0.35, 300, 1, 0, 'lowpass', 80);
-    [392, 523, 659, 784, 1047].forEach((f, i) => synth.tone('square', f, 0.3, 0.12, undefined, 0.3 + i * 0.13));
+    N(1, 0.2, 300, 1, 0, 'lowpass', 80);
+    scale.forEach((s, i) => T('triangle', 392 * Math.pow(2, s / 12), 0.35, 0.1, undefined, 0.3 + i * 0.12));
   },
-  die: () => [440, 349, 277, 196].forEach((f, i) => synth.tone('sawtooth', f, 0.35, 0.15, f * 0.85, i * 0.2)),
-  respawn: () => { synth.tone('sine', 300, 0.5, 0.15, 1200); synth.tone('triangle', 600, 0.6, 0.08, 1800, 0.1); },
-  select: () => synth.tone('triangle', 880, 0.06, 0.14, 1100),
-  nope: () => synth.tone('square', 170, 0.16, 0.1, 110),
+  die: () => [440, 349, 277, 196].forEach((f, i) => T('triangle', f, 0.4, 0.12, f * 0.9, i * 0.2)),
+  respawn: () => { T('sine', 300, 0.5, 0.12, 1200); T('triangle', 600, 0.6, 0.06, 1800, 0.1); },
+  select: () => { T('sine', 880, 0.06, 0.1, 1100); },
+  nope: () => T('triangle', 170, 0.16, 0.1, 110),
 };
 
 // ---------------------------------------------------------------- music

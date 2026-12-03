@@ -211,6 +211,18 @@ export class Renderer {
       if (q.hp < q.maxHp) bar(g, q.x, top + 15, 44, q.hp / q.maxHp, '#ffd23f');
     }
     for (const q of e.enemies) if (!q.dead && visible(q.x, q.y)) this.enemyLabel(q);
+    if (e.phase === 'play') {
+      const frac = Math.max(0, Math.min(1, p.hp / e.stats.maxHp));
+      bar(g, p.x, p.y - 66, 54, frac, frac < 0.3 ? '#ff5d5d' : '#4ade80');
+    }
+    // cooldown timers where trees / rocks are growing back
+    for (const q of e.resources) {
+      if (!q.dead || !visible(q.x, q.y)) continue;
+      g.globalAlpha = 0.85;
+      oval(g, q.x, q.y + 6, 15, 8, q.type === 'tree' ? '#7a5230' : '#7d8396', 0);
+      g.globalAlpha = 1;
+      outlined(g, `${Math.ceil(q.dead)}s`, q.x, q.y - 8, 13, '#fff');
+    }
     for (const f of e.floaters) {
       g.globalAlpha = Math.min(1, f.life * 2.5);
       outlined(g, f.text, f.x, f.y, f.size, f.color);

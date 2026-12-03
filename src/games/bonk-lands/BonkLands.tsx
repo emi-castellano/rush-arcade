@@ -35,7 +35,6 @@ export default function BonkLands({ onExit }: Props) {
   const [joy, setJoy] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const joyPointer = useRef<number | null>(null);
   const joyOrigin = useRef({ x: 0, y: 0 });
-  const mouse = useRef<{ x: number; y: number; down: boolean }>({ x: 0, y: 0, down: false });
 
   // simulation + render loop
   useEffect(() => {
@@ -60,7 +59,6 @@ export default function BonkLands({ onExit }: Props) {
       last = now;
       acc += dt;
       while (acc >= STEP) {
-        if (mouse.current.down) engine.aim = renderer.toWorld(mouse.current.x, mouse.current.y);
         engine.update(STEP);
         acc -= STEP;
       }
@@ -100,13 +98,11 @@ export default function BonkLands({ onExit }: Props) {
     const onDown = (e: KeyboardEvent) => {
       if (engine.phase === 'ready') return;
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
-      if (e.code === 'Space') engine.aim = null;
       if (!e.repeat) engine.keyDown(e.code);
     };
     const onUp = (e: KeyboardEvent) => engine.keyUp(e.code);
     const onBlur = () => {
       engine.clearInput();
-      mouse.current.down = false;
     };
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
@@ -132,10 +128,7 @@ export default function BonkLands({ onExit }: Props) {
     sfx.init();
     const p = local(e);
     if (e.pointerType === 'mouse') {
-      if (e.button !== 0) return;
-      mouse.current = { ...p, down: true };
-      engine.aim = rendererRef.current!.toWorld(p.x, p.y);
-      engine.attackHeld = true;
+      return; // attacking is automatic; the mouse only drives the UI
     } else {
       setTouch(true);
       if (joyPointer.current !== null) return;
@@ -149,8 +142,7 @@ export default function BonkLands({ onExit }: Props) {
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = local(e);
     if (e.pointerType === 'mouse') {
-      mouse.current.x = p.x;
-      mouse.current.y = p.y;
+      return;
     } else if (e.pointerId === joyPointer.current) {
       let dx = p.x - joyOrigin.current.x;
       let dy = p.y - joyOrigin.current.y;
@@ -166,8 +158,7 @@ export default function BonkLands({ onExit }: Props) {
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'mouse') {
-      mouse.current.down = false;
-      engine.attackHeld = false;
+      return;
     } else if (e.pointerId === joyPointer.current) {
       joyPointer.current = null;
       engine.joy = { x: 0, y: 0 };
@@ -179,20 +170,9 @@ export default function BonkLands({ onExit }: Props) {
   useEffect(() => {
     if (snap.paused || snap.inventory || snap.phase !== 'play') {
       joyPointer.current = null;
-      mouse.current.down = false;
       setJoy(null);
     }
   }, [snap.paused, snap.inventory, snap.phase]);
-
-  const attackDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    sfx.init();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    engine.aim = null;
-    engine.attackHeld = true;
-  };
-  const attackUp = () => {
-    engine.attackHeld = false;
-  };
 
   const start = (resume: boolean) => {
     sfx.init();
@@ -306,17 +286,6 @@ export default function BonkLands({ onExit }: Props) {
             </button>
           </div>
 
-          {touch && snap.phase === 'play' && (
-            <button
-              className={styles.attack}
-              onPointerDown={attackDown}
-              onPointerUp={attackUp}
-              onPointerCancel={attackUp}
-              onLostPointerCapture={attackUp}
-            >
-              BONK
-            </button>
-          )}
 
           {joy && (
             <div className={styles.joy} style={{ left: joy.x, top: joy.y }}>
@@ -337,8 +306,8 @@ export default function BonkLands({ onExit }: Props) {
               <li><b>Beat the boss</b> of a land to open the next gate.</li>
               <li>
                 {touch
-                  ? <><b>Drag</b> to walk · hold <b>BONK</b> to attack · tap the hot bar to switch.</>
-                  : <><b>WASD</b> move · <b>click</b> or <b>Space</b> attack · <b>1–5</b> / <b>Q E</b> switch · <b>I</b> bag · <b>Esc</b> pause</>}
+                  ? <><b>Drag</b> to walk · you attack automatically · tap the hot bar to switch weapon.</>
+                  : <><b>WASD</b> move · auto-attack · <b>1–5</b> / <b>Q E</b> switch · <b>I</b> bag · <b>Esc</b> pause</>}
               </li>
             </ul>
             <div className={styles.actions}>
