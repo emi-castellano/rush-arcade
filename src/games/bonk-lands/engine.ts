@@ -532,6 +532,8 @@ export class BonkEngine {
     // a few frozen frames on impact make hits feel heavy
     if (this.hitStop > 0) {
       this.hitStop -= rawDt;
+      // the freeze is only for show: attack timing keeps running so it can never swallow swings
+      this.player.cooldown -= rawDt;
       return;
     }
     let dt = rawDt;
@@ -1198,7 +1200,9 @@ export class BonkEngine {
     const sight = e.role === 'boss' ? 380 : e.role === 'special' ? 270 : 250;
     const leash = e.role === 'boss' ? 560 : 520;
     const reachable = this.phase === 'play' && areaAt(p.x, p.y) === e.area;
-    if (!e.aggro && reachable && d < sight) this.alert(e);
+    // an enemy dragged past its leash must not re-notice the hero every frame (that froze the game with roars and hit-stops)
+    const home = dist(e.x, e.y, e.homeX, e.homeY);
+    if (!e.aggro && reachable && d < sight && home < leash * 0.9) this.alert(e);
     if (e.aggro && (!reachable || dist(e.x, e.y, e.homeX, e.homeY) > leash || d > sight * 2.4)) {
       e.aggro = false;
       e.windup = 0;
