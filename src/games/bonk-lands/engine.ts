@@ -216,7 +216,7 @@ function loadSave(): SaveData | null {
 
 const w_color = (id: WeaponId) => WEAPONS[id].color;
 /** How far a tree or rock can be hit from: wider than its trunk, because canopies and boulders are big. */
-const hitR = (q: { type: 'tree' | 'rock'; r: number }) => q.r + (q.type === 'tree' ? 16 : 8);
+const hitR = (q: { type: 'tree' | 'rock'; r: number }) => q.r + (q.type === 'tree' ? 20 : 12);
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 export const fmtReward = (r: Reward) => (r.kind === 'regen' ? `+${r.amount.toFixed(2)}/s` : `+${r.amount}`);
@@ -767,7 +767,7 @@ export class BonkEngine {
   private autoAim(range: number): number | null {
     const p = this.player;
     // melee swings only start once the target is genuinely in reach; no wasted whiffs
-    const reach = range > 150 ? range * 1.15 : range * 0.88;
+    const reach = range > 150 ? range * 1.15 : range * 1.08;
     let best: number | null = null;
     let bestD = Infinity;
     const consider = (x: number, y: number, r: number, bias: number) => {
@@ -827,7 +827,7 @@ export class BonkEngine {
     }
     const inArc = (x: number, y: number, r: number) => {
       const d = dist(p.x, p.y, x, y);
-      if (d > w.range + r) return false;
+      if (d > w.range * 1.12 + r) return false;
       return d < r + PLAYER_R + 6 || angleDiff(Math.atan2(y - p.y, x - p.x), p.facing) <= w.arc / 2 + Math.atan2(r, d);
     };
     let landed = false;
