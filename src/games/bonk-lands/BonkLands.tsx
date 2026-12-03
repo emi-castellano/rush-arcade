@@ -40,6 +40,7 @@ export default function BonkLands({ onExit }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const renderer = new Renderer(canvas, engine);
+    rendererRef.current = renderer;
     const fit = () => {
       const r = canvas.getBoundingClientRect();
       renderer.resize(r.width, r.height, window.devicePixelRatio || 1);
