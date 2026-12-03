@@ -1,7 +1,7 @@
 import { setBest } from '../../lib/storage';
 import { music, sfx } from './audio';
 import {
-  AREA, AREAS, AREA_WEAPONS, BASE_STATS, BOSS, HOTBAR_SIZE, MAX_WEAPON_LEVEL, PLAYER_R, PLAYER_SPEED,
+  ATTACK_SLOW, AREA, AREAS, AREA_WEAPONS, BASE_STATS, BOSS, HOTBAR_SIZE, MAX_WEAPON_LEVEL, PLAYER_R, PLAYER_SPEED,
   RESOURCE_HP, RESPAWN, REWARD_COLOR, REWARD_NAME, REWARD_RANGE, SPAWN, SPECIAL, WARRIOR, WEAPONS,
   weaponDamage, type Reward, type RewardKind, type WeaponId,
 } from './config';
@@ -550,7 +550,7 @@ export class BonkEngine {
     const target = this.autoAim(w.range);
     if (target === null) return;
     p.facing = target;
-    p.cooldown = w.cooldown;
+    p.cooldown = w.cooldown * ATTACK_SLOW;
     p.swingDur = Math.min(0.3, w.cooldown * 0.8);
     p.swing = p.swingDur;
     p.swingHit = false;

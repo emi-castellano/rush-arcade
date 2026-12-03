@@ -8,7 +8,9 @@ export const GATE_W = 230;
 export const SPAWN = { x: 340, y: 2860 };
 export const PLAYER_R = 18;
 export const BASE_STATS = { maxHp: 100, damage: 8, regen: 0.6 };
-export const PLAYER_SPEED = 215;
+export const PLAYER_SPEED = 165;
+/** Multiplies every weapon cooldown (higher = slower attacks). */
+export const ATTACK_SLOW = 1.5;
 export const HOTBAR_SIZE = 5;
 export const MAX_WEAPON_LEVEL = 10;
 
