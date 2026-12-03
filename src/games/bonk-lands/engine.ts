@@ -60,6 +60,9 @@ export interface Enemy {
   wanderT: number;
   attackCount: number;
   squash: number;
+  /** Rare golden goblin that flees and drops a jackpot. */
+  treasure?: boolean;
+  ttl?: number;
 }
 
 export interface Projectile {
@@ -248,6 +251,7 @@ export class BonkEngine {
   // game feel
   quests: Quest[] = [];
   private questId = 0;
+  private treasureT = 40;
   private hitStop = 0;
   private slow = 0;
   private combo = 0;
@@ -384,6 +388,7 @@ export class BonkEngine {
     this.bossesDown = save ? save.bossesDown : 0;
     this.populate();
     this.resetPlayer();
+    this.treasureT = 40;
     this.quests = [];
     while (this.quests.length < 3) this.quests.push(this.newQuest(this.quests.map((q) => q.kind)));
     this.phase = 'play';
@@ -401,6 +406,7 @@ export class BonkEngine {
     this.orbs = [];
     this.fx = [];
     this.combo = 0;
+    this.enemies = this.enemies.filter((q) => !q.treasure);
     this.area = 0;
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -560,7 +566,12 @@ export class BonkEngine {
     }
 
     this.updateResources(dt);
+    if (this.phase === 'play') {
+      this.treasureT -= dt;
+      if (this.treasureT <= 0 && !this.enemies.some((q) => q.treasure && !q.dead)) this.spawnTreasure();
+    }
     for (const e of this.enemies) this.updateEnemy(e, dt);
+    if (this.enemies.some((q) => q.treasure && q.dead)) this.enemies = this.enemies.filter((q) => !(q.treasure && q.dead));
     this.updateProjectiles(dt);
     this.updateWaves(dt);
 
@@ -893,7 +904,7 @@ export class BonkEngine {
       this.shake = Math.max(this.shake, 7);
       this.flash = Math.max(this.flash, 0.12);
     }
-    if (!e.aggro) this.alert(e);
+    if (!e.aggro && !e.treasure) this.alert(e);
     const mass = e.role === 'boss' ? 0.08 : e.role === 'special' ? 0.5 : 1;
     e.kx += Math.cos(dir) * knock * mass * 1.6;
     e.ky += Math.sin(dir) * knock * mass * 1.6;
@@ -914,6 +925,22 @@ export class BonkEngine {
     this.hitStop = Math.max(this.hitStop, e.role === 'boss' ? 0.22 : 0.1);
     if (e.role !== 'boss') this.bumpCombo();
     if (e.role !== 'boss') this.questEvent(e.role);
+    if (e.treasure) {
+      e.dead = Infinity;
+      for (let i = 0; i < 3; i++) this.bumpCombo();
+      this.flash = Math.max(this.flash, 0.5);
+      for (let i = 0; i < 3; i++) this.ring(e.x, e.y - 20, 100 + i * 70, '#ffd23f', 0.5 + i * 0.2);
+      this.burst(e.x, e.y - 20, '#ffd23f', 50, 320);
+      this.callout = { text: 'JACKPOT!', id: (this.callout?.id ?? 0) + 1 };
+      this.calloutT = 1.8;
+      sfx.jackpot();
+      if (e.reward) this.grant(e.reward, e.x, e.y - e.r);
+      // a bonus second pick from the same pile
+      const kind = (['maxHp', 'damage', 'regen'] as RewardKind[]).filter((k) => k !== e.reward?.kind)[Math.floor(Math.random() * 2)];
+      const hi = REWARD_RANGE[kind][e.area][1] * 2;
+      this.grant({ kind, amount: kind === 'regen' ? Math.round(hi * 100) / 100 : kind === 'damage' ? Math.round(hi * 10) / 10 : Math.round(hi), rare: true }, e.x, e.y - e.r);
+      return;
+    }
     if (e.role === 'warrior') {
       e.dead = RESPAWN.warrior;
       if (e.reward) this.grant(e.reward, e.x, e.y - e.r);
@@ -1049,7 +1076,75 @@ export class BonkEngine {
     }
   }
 
+  private spawnTreasure() {
+    const p = this.player;
+    const area = areaAt(p.x, p.y);
+    const a = AREAS[area];
+    for (let i = 0; i < 40; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const d = 380 + Math.random() * 180;
+      const x = p.x + Math.cos(ang) * d;
+      const y = p.y + Math.sin(ang) * d;
+      if (x < a.x + 140 || x > a.x + AREA - 140 || y < a.y + 140 || y > a.y + AREA - 140) continue;
+      if (blocked(x, y, 24, this.bossesDown)) continue;
+      const t = this.makeEnemy('warrior', area, x, y);
+      t.treasure = true;
+      t.ttl = 18;
+      t.hp = t.maxHp = Math.round(WARRIOR.hp[area] * 1.3);
+      t.dmg = 0;
+      t.speed = 250;
+      const kind = (['maxHp', 'damage', 'regen'] as RewardKind[])[Math.floor(Math.random() * 3)];
+      t.reward = { kind, amount: kind === 'regen' ? Math.round(REWARD_RANGE[kind][area][1] * 400) / 100 : kind === 'damage' ? Math.round(REWARD_RANGE[kind][area][1] * 40) / 10 : Math.round(REWARD_RANGE[kind][area][1] * 4), rare: true };
+      this.enemies.push(t);
+      this.treasureT = 70 + Math.random() * 50;
+      this.callout = { text: 'TREASURE GOBLIN!', id: (this.callout?.id ?? 0) + 1 };
+      this.calloutT = 1.8;
+      this.ring(x, y, 120, '#ffd23f', 0.8);
+      this.burst(x, y - 20, '#ffd23f', 24, 240);
+      sfx.treasure();
+      this.emit();
+      return;
+    }
+    this.treasureT = 10;
+  }
+
+  private updateTreasure(e: Enemy, dt: number) {
+    const p = this.player;
+    if (e.dead) return;
+    e.flash = Math.max(0, e.flash - dt);
+    e.squash = Math.max(0, e.squash - dt * 7);
+    e.grow = Math.min(1, e.grow + dt * 2.5);
+    e.ttl = (e.ttl ?? 0) - dt;
+    if (e.ttl <= 0) {
+      this.burst(e.x, e.y - 20, '#ffd23f', 30, 260);
+      this.ring(e.x, e.y, 90, '#ffd23f', 0.5);
+      e.dead = 1;
+      return;
+    }
+    if (e.kx || e.ky) {
+      this.tryMove(e, e.kx * dt, e.ky * dt, e.r * 0.7);
+      const f = Math.exp(-10 * dt);
+      e.kx = Math.abs(e.kx) < 5 ? 0 : e.kx * f;
+      e.ky = Math.abs(e.ky) < 5 ? 0 : e.ky * f;
+    }
+    const a = AREAS[e.area];
+    const away = Math.atan2(e.y - p.y, e.x - p.x);
+    const near = dist(e.x, e.y, p.x, p.y) < 420;
+    const ang = near ? away + Math.sin(this.time * 2.4 + e.homeX) * 0.7 : e.facing + Math.sin(this.time + e.homeY) * 0.3;
+    const bx = e.x;
+    const by = e.y;
+    const sp = near ? e.speed : e.speed * 0.4;
+    this.tryMove(e, Math.cos(ang) * sp * dt, Math.sin(ang) * sp * dt, e.r * 0.7);
+    if (dist(bx, by, e.x, e.y) < sp * dt * 0.3) this.tryMove(e, Math.cos(ang + 1.6) * sp * dt, Math.sin(ang + 1.6) * sp * dt, e.r * 0.7);
+    e.x = Math.max(a.x + 120, Math.min(a.x + AREA - 120, e.x));
+    e.y = Math.max(a.y + 120, Math.min(a.y + AREA - 120, e.y));
+    e.facing = ang;
+    e.walk += dt * 18;
+    if (Math.random() < dt * 14) this.particles.push({ x: e.x + (Math.random() - 0.5) * 16, y: e.y - 8, vx: (Math.random() - 0.5) * 30, vy: -20 - Math.random() * 30, life: 0.5, max: 0.5, size: 4, color: '#ffe27a', grav: 0 });
+  }
+
   private updateEnemy(e: Enemy, dt: number) {
+    if (e.treasure) return this.updateTreasure(e, dt);
     const p = this.player;
     if (e.dead) {
       if (e.dead === Infinity) return;

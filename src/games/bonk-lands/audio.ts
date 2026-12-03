@@ -59,6 +59,8 @@ export const sfx = {
   },
   pickup: (i: number, rare = false) => T(rare ? 'triangle' : 'sine', 880 * Math.pow(2, scale[i % scale.length] / 12), 0.12, 0.09, undefined, 0, 0.002),
   quest: () => [0, 4, 7, 12, 16].forEach((s, i) => { T('triangle', 523 * Math.pow(2, s / 12), 0.3, 0.12, undefined, i * 0.07); T('sine', 1046 * Math.pow(2, s / 12), 0.35, 0.05, undefined, i * 0.07); }),
+  treasure: () => [0, 4, 7, 12, 16, 19].forEach((s, i) => T('sine', 1568 * Math.pow(2, s / 12), 0.3, 0.07, undefined, i * 0.055)),
+  jackpot: () => { for (let i = 0; i < 14; i++) T('triangle', 880 * Math.pow(2, scale[i % scale.length] / 12 + Math.floor(i / 6)), 0.16, 0.08, undefined, i * 0.045); N(0.4, 0.15, 5000, 1, 0.05); },
   heartbeat: () => { T('sine', 70, 0.14, 0.3, 45); T('sine', 62, 0.16, 0.24, 40, 0.16); },
   combo: (tier: number) => [0, 4, 7, 12].slice(0, 2 + Math.min(2, tier)).forEach((s, i) => T('triangle', 523 * Math.pow(2, (s + tier) / 12), 0.28, 0.12, undefined, i * 0.07)),
   bong: () => {

@@ -217,6 +217,7 @@ export class Renderer {
     if (e.phase === 'play') lights.push({ x: p.x, y: p.y - 14, r: 240, color: '255,236,180', a: 0.1 });
     for (const pc of PIECES) if (pc.light && nearPiece(pc.x, pc.y)) lights.push({ x: pc.x, y: pc.y + (pc.light.dy ?? 0), r: pc.light.r, color: pc.light.color, a: pc.light.a * (0.85 + Math.sin(e.time * 3 + pc.x) * 0.15) });
     for (const q of e.projectiles) lights.push({ x: q.x, y: q.y - 14, r: q.kind === 'taco' ? 120 : 80, color: q.kind === 'enemy' ? '255,90,90' : '255,220,120', a: 0.35 });
+    for (const q of e.enemies) if (!q.dead && q.treasure && visible(q.x, q.y)) lights.push({ x: q.x, y: q.y - 14, r: 150, color: '255,215,90', a: 0.4 });
     for (const q of e.enemies) if (!q.dead && q.role === 'boss' && q.aggro && visible(q.x, q.y)) lights.push({ x: q.x, y: q.y - 30, r: 260, color: '255,60,60', a: 0.16 + Math.sin(e.time * 5) * 0.04 });
     for (const w of e.waves) lights.push({ x: w.x, y: w.y, r: w.r * 0.9 + 40, color: '255,200,120', a: 0.18 });
     this.atmo.drawLights(g, lights);
@@ -277,6 +278,31 @@ export class Renderer {
     this.fxLayer();
     g.restore();
     this.atmo.drawScreen(g, this.w, this.h, e.time);
+    for (const q of e.enemies) {
+      if (!q.treasure || q.dead) continue;
+      const sx = (q.x - cx) * this.zoom + this.w / 2;
+      const sy = (q.y - cy) * this.zoom + this.h / 2;
+      const m = 34;
+      if (sx > m && sx < this.w - m && sy > m && sy < this.h - m) continue;
+      const ax = Math.max(m, Math.min(this.w - m, sx));
+      const ay = Math.max(m + 40, Math.min(this.h - m - 70, sy));
+      g.save();
+      g.translate(ax, ay);
+      g.rotate(Math.atan2(sy - ay, sx - ax));
+      g.scale(1 + Math.sin(e.time * 8) * 0.08, 1 + Math.sin(e.time * 8) * 0.08);
+      g.beginPath();
+      g.moveTo(16, 0);
+      g.lineTo(-10, -13);
+      g.lineTo(-4, 0);
+      g.lineTo(-10, 13);
+      g.closePath();
+      g.fillStyle = '#ffd23f';
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = INK;
+      g.stroke();
+      g.restore();
+    }
     if (e.hurtFlash > 0) {
       const gr = g.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.25, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.65);
       gr.addColorStop(0, 'rgba(255,40,60,0)');
@@ -519,7 +545,11 @@ export class Renderer {
     const { g } = this;
     const a = AREAS[q.area];
     const hpFrac = q.hp / q.maxHp;
-    if (q.role === 'warrior') {
+    if (q.treasure) {
+      outlined(g, '💰 TREASURE GOBLIN', q.x, q.y - 92, 14, '#ffe27a');
+      bar(g, q.x, q.y - 76, 56, Math.max(0, (q.ttl ?? 0) / 18), '#ffd23f');
+      if (q.reward) badge(g, q.x, q.y - 106, q.reward);
+    } else if (q.role === 'warrior') {
       const y = q.y - 72;
       if (q.reward) badge(g, q.x, y - 8, q.reward);
       bar(g, q.x, y + 7, 42, hpFrac, '#ff5d5d');

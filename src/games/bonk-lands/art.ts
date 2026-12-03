@@ -354,6 +354,16 @@ export function drawWarrior(g: G, e: Enemy, time: number) {
   const bob = Math.abs(Math.sin(e.walk)) * 3;
   const flip = Math.cos(e.facing) < 0 ? -1 : 1;
   shadow(g, x, y + 12, 20 * s);
+  if (e.treasure) {
+    g.save();
+    g.globalAlpha = 0.55 + Math.sin(time * 8) * 0.25;
+    g.beginPath();
+    g.ellipse(x, y + 12, 30, 12, 0, 0, TAU);
+    g.lineWidth = 4;
+    g.strokeStyle = '#fff2a8';
+    g.stroke();
+    g.restore();
+  }
   if (special) {
     g.save();
     g.globalAlpha = 0.5 + Math.sin(time * 4) * 0.2;
@@ -367,8 +377,9 @@ export function drawWarrior(g: G, e: Enemy, time: number) {
   g.save();
   g.translate(x, y);
   g.scale(s * flip, s);
-  const skin = e.flash > 0 ? '#ffffff' : special ? '#d8b4fe' : a.warrior.skin;
-  const cloth = special ? '#6d28d9' : a.warrior.cloth;
+  const gold = !!e.treasure;
+  const skin = e.flash > 0 ? '#ffffff' : gold ? '#ffe27a' : special ? '#d8b4fe' : a.warrior.skin;
+  const cloth = gold ? '#e08a1e' : special ? '#6d28d9' : a.warrior.cloth;
   const swing = Math.sin(e.walk) * 5;
   oval(g, -8 + swing, 9, 8, 5, INK, 0);
   oval(g, 8 - swing, 9, 8, 5, INK, 0);
@@ -397,6 +408,12 @@ export function drawWarrior(g: G, e: Enemy, time: number) {
     g.closePath();
     paint(g, '#8d93a5');
     poly(g, [-3, -45 - bob, 0, -55 - bob, 3, -45 - bob], '#e8e8ee', 2);
+  }
+  if (gold) {
+    // sack of loot on its back
+    oval(g, -16, -14 - bob, 13, 14, '#a8703d');
+    poly(g, [-22, -26 - bob, -16, -32 - bob, -10, -26 - bob], '#a8703d', 2);
+    oval(g, -16, -14 - bob, 6, 6, '#ffd23f', 1.5);
   }
   // weapon arm
   const wind = e.windup > 0 ? -1.4 : e.cooldown > 0.9 ? 0.8 : -0.3;
