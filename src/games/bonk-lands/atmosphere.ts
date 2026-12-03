@@ -70,6 +70,22 @@ export function makeGroundTiles(): CanvasPattern[] {
       g.globalAlpha = 1;
     };
     blob(a.ground2, 9, 60, 120, 0.5);
+    // flat, crisp-edged tonal patches give the stylised low-poly 3D look
+    for (let i = 0; i < 7; i++) {
+      const x = rnd() * TILE; const y = rnd() * TILE; const r = 45 + rnd() * 70;
+      const sides = 7 + Math.floor(rnd() * 3);
+      const rr = Array.from({ length: sides }, () => 0.7 + rnd() * 0.5);
+      wrap(x, y, r * 1.3, (px, py) => {
+        g.beginPath();
+        for (let k = 0; k < sides; k++) {
+          const ang = (k / sides) * TAU;
+          g[k ? 'lineTo' : 'moveTo'](px + Math.cos(ang) * r * rr[k] * 1.1, py + Math.sin(ang) * r * rr[k] * 0.8);
+        }
+        g.closePath();
+        g.fillStyle = i % 3 === 0 ? 'rgba(255,255,230,0.09)' : 'rgba(10,40,30,0.1)';
+        g.fill();
+      });
+    }
     blob(a.detail, 6, 40, 90, 0.2);
     dots(a.ground2, 160, 1.5, 4.5, 0.6);
     dots(a.detail, 90, 1.2, 3.4, 0.4);

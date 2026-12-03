@@ -34,9 +34,9 @@ export function tones(c: string): Tones | null {
   else {
     const lum = (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11) / 255;
     t = {
-      hi: mix(rgb, [255, 248, 224], lum > 0.8 ? 0.35 : 0.3),
-      lo: mix(rgb, SHADE, lum > 0.8 ? 0.34 : 0.38),
-      line: mix(rgb, INK_RGB, 0.8),
+      hi: mix(rgb, [255, 250, 226], lum > 0.8 ? 0.4 : 0.38),
+      lo: mix(rgb, SHADE, lum > 0.8 ? 0.46 : 0.52),
+      line: mix(rgb, INK_RGB, 0.55),
     };
   }
   toneCache.set(c, t);
@@ -62,7 +62,7 @@ function paint(g: G, fill: string, line = 3, b?: [number, number, number, number
       const r = Math.max(w, h) / 2;
       grad = g.createRadialGradient(x + w * 0.36, y + h * 0.3, r * 0.05, x + w / 2, y + h / 2, r * 1.08);
       grad.addColorStop(0, t.hi);
-      grad.addColorStop(0.42, fill);
+      grad.addColorStop(0.38, fill);
       grad.addColorStop(1, t.lo);
     } else {
       grad = g.createLinearGradient(x, y, x + w * 0.35, y + h);
@@ -74,9 +74,12 @@ function paint(g: G, fill: string, line = 3, b?: [number, number, number, number
   } else g.fillStyle = fill;
   g.fill();
   if (line) {
-    g.lineWidth = line;
+    // soft low-poly look: a thin tinted edge instead of a heavy ink outline
+    g.lineWidth = Math.max(1, line * 0.45);
+    g.globalAlpha = 0.7;
     g.strokeStyle = t ? t.line : INK;
     g.stroke();
+    g.globalAlpha = 1;
   }
 }
 
@@ -131,12 +134,14 @@ function stroke(g: G, color: string, width: number, pts: number[]) {
 /** Soft contact shadow, pushed slightly away from the light (which sits up-left). */
 export function shadow(g: G, x: number, y: number, rx: number) {
   g.save();
-  g.translate(x + rx * 0.12, y);
-  g.scale(1, 0.4);
+  // sun sits up-left, so every shadow is cast long to the lower right
+  g.translate(x + rx * 0.4, y + rx * 0.06);
+  g.rotate(0.12);
+  g.scale(1.25, 0.46);
   const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx * 1.05);
-  gr.addColorStop(0, 'rgba(25,10,35,0.42)');
-  gr.addColorStop(0.6, 'rgba(25,10,35,0.22)');
-  gr.addColorStop(1, 'rgba(25,10,35,0)');
+  gr.addColorStop(0, 'rgba(12,28,20,0.6)');
+  gr.addColorStop(0.65, 'rgba(12,28,20,0.4)');
+  gr.addColorStop(1, 'rgba(12,28,20,0)');
   g.fillStyle = gr;
   g.beginPath();
   g.arc(0, 0, rx * 1.05, 0, TAU);
@@ -629,6 +634,39 @@ export function drawRock(g: G, x: number, y: number, rw: number, rh: number, col
   }
 }
 
+/** Low-poly blob: a jittered polygon split into flat-shaded facets lit from the upper left. */
+function facetBlob(g: G, x: number, y: number, rx: number, ry: number, color: string, seed: number, n = 9) {
+  const rnd = mulberry(seed);
+  const v: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * TAU + 0.3;
+    const j = 0.86 + rnd() * 0.24;
+    v.push([x + Math.cos(ang) * rx * j, y + Math.sin(ang) * ry * j]);
+  }
+  const cx = x - rx * 0.18;
+  const cy = y - ry * 0.28;
+  const hi = lighten(color, 0.42);
+  const lo = darken(color, 0.55);
+  const mid = [color, hi, lo];
+  for (let i = 0; i < n; i++) {
+    const p = v[i];
+    const q = v[(i + 1) % n];
+    const mx = (p[0] + q[0]) / 2 - x;
+    const my = (p[1] + q[1]) / 2 - y;
+    const lit = (-mx * 0.7 - my * 0.9) / Math.hypot(mx, my); // facing the sun
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(p[0], p[1]);
+    g.lineTo(q[0], q[1]);
+    g.closePath();
+    g.fillStyle = lit > 0.55 ? mid[1] : lit > -0.25 ? mid[0] : lit > -0.7 ? darken(color, 0.28) : mid[2];
+    g.fill();
+    g.strokeStyle = g.fillStyle;
+    g.lineWidth = 0.8;
+    g.stroke();
+  }
+}
+
 export function drawResource(g: G, q: Resource, time: number) {
   const a = AREAS[q.area];
   const wob = q.shake > 0 ? Math.sin(q.shake * 70) * q.shake * 16 : 0;
@@ -648,22 +686,29 @@ export function drawResource(g: G, q: Resource, time: number) {
       stroke(g, a.leaf[1], 4, [-4 + sway * 0.5, -82, -4, -4]);
       oval(g, 3 + sway, -94, 7, 6, '#ff6f91', 2);
     } else {
-      box(g, -9, -40, 18, 52, 6, a.tree === 'burnt' ? '#33232b' : '#a8703d');
-      stroke(g, 'rgba(0,0,0,0.25)', 3, [-2, -26, -2, 0]);
+      const burnt = a.tree === 'burnt';
+      // trunk: lit left face, shaded right face
+      const trunk = burnt ? '#33232b' : '#a8703d';
+      poly(g, [-9, 12, -7, -38, 0, -40, 0, 12], lighten(trunk, 0.15), 0);
+      poly(g, [0, 12, 0, -40, 8, -38, 10, 12], darken(trunk, 0.4), 0);
       if (a.tree === 'pine') {
         for (let i = 0; i < 3; i++) {
-          const yy = -28 - i * 25;
-          const w = 42 - i * 9;
-          poly(g, [-w + sway * i * 0.5, yy, sway * (i + 1) * 0.5, yy - 40, w + sway * i * 0.5, yy], a.leaf[i % 2]);
+          const yy = -26 - i * 24;
+          const w = 44 - i * 9;
+          const tip = yy - 44;
+          const sx = sway * (i + 1) * 0.5;
+          const col = a.leaf[i % 2];
+          poly(g, [-w + sway * i * 0.5, yy, sx, tip, sx + 2, yy + 8, 0, yy + 14], lighten(col, 0.3), 0);
+          poly(g, [sx, tip, w + sway * i * 0.5, yy, 0, yy + 14, sx + 2, yy + 8], darken(col, 0.5), 0);
+          poly(g, [-w + sway * i * 0.5, yy, 0, yy + 14, w + sway * i * 0.5, yy, w * 0.6, yy + 6, -w * 0.6, yy + 6], darken(col, 0.62), 0);
+          poly(g, [-w * 0.45 + sway * i * 0.5, yy - 14, sx, tip, sx + w * 0.3, yy - 18], 'rgba(255,255,255,0.8)', 0);
         }
-        poly(g, [-11 + sway, -102, sway * 1.5, -118, 11 + sway, -102], '#fff', 0);
       } else {
-        oval(g, -22 + sway, -50, 24, 22, a.leaf[0]);
-        oval(g, 22 + sway, -52, 24, 22, a.leaf[0]);
-        oval(g, sway, -72, 34, 30, a.leaf[0]);
-        oval(g, -8 + sway, -78, 17, 14, a.leaf[1], 0);
-        oval(g, 18 + sway, -54, 9, 7, a.leaf[1], 0);
-        if (a.tree === 'oak') for (const [ax, ay] of [[-24, -48], [14, -82], [26, -56]]) oval(g, ax + sway, ay, 4.5, 4.5, '#ff4d4d', 2);
+        const L = a.leaf[0];
+        facetBlob(g, -22 + sway, -48, 25, 22, darken(L, 0.15), Math.floor(q.x), 8);
+        facetBlob(g, 24 + sway, -50, 25, 22, darken(L, 0.1), Math.floor(q.y), 8);
+        facetBlob(g, sway, -72, 35, 31, L, Math.floor(q.x + q.y), 11);
+        if (a.tree === 'oak') for (const [ax, ay] of [[-24, -46], [14, -82], [26, -54]]) oval(g, ax + sway, ay, 4, 4, '#ff4d4d', 1.5);
       }
     }
   } else {
