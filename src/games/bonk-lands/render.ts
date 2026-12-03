@@ -1,6 +1,7 @@
 import { AREA, AREAS, REWARD_COLOR, SPAWN, WORLD, type Reward, type RewardKind } from './config';
 import { INK, drawBoss, drawHero, drawResource, drawWarrior, drawWeapon, oval, shadow } from './art';
 import { fmtReward, type BonkEngine, type Enemy } from './engine';
+import { PIECES } from './landmarks';
 import { GATES, WALLS, areaAt, makeDecorations, type Rect } from './world';
 
 type G = CanvasRenderingContext2D;
@@ -132,7 +133,8 @@ export class Renderer {
     const view: Rect = { x: cx - vw / 2 - 140, y: cy - vh / 2 - 60, w: vw + 280, h: vh + 220 };
     const visible = (x: number, y: number) => x > view.x && x < view.x + view.w && y > view.y && y < view.y + view.h;
 
-    this.ground(view, visible);
+    const nearPiece = (x: number, y: number) => x > view.x - 260 && x < view.x + view.w + 260 && y > view.y - 260 && y < view.y + view.h + 260;
+    this.ground(view, visible, nearPiece);
 
     // telegraphs and shockwaves sit on the ground
     for (const q of e.enemies) {
@@ -163,6 +165,7 @@ export class Renderer {
 
     // depth-sorted actors
     const actors: [number, () => void][] = [];
+    for (const pc of PIECES) if (pc.layer === 'tall' && nearPiece(pc.x, pc.y)) actors.push([pc.y, () => pc.draw(g, e.time)]);
     for (const q of e.resources) if (!q.dead && visible(q.x, q.y)) actors.push([q.y, () => drawResource(g, q, e.time)]);
     for (const q of e.enemies) {
       if (q.dead || !visible(q.x, q.y)) continue;
@@ -239,7 +242,7 @@ export class Renderer {
     }
   }
 
-  private ground(view: Rect, visible: (x: number, y: number) => boolean) {
+  private ground(view: Rect, visible: (x: number, y: number) => boolean, nearPiece: (x: number, y: number) => boolean) {
     const { g, engine: e } = this;
     AREAS.forEach((a, i) => {
       if (a.x > view.x + view.w || a.x + AREA < view.x || a.y > view.y + view.h || a.y + AREA < view.y) return;
@@ -281,6 +284,9 @@ export class Renderer {
         } else oval(g, d.x, d.y, 14 * d.s, 4 * d.s, 'rgba(255,255,255,0.45)', 0);
       }
     }
+
+    // lakes, flower fields, ruin floors…
+    for (const pc of PIECES) if (pc.layer === 'ground' && nearPiece(pc.x, pc.y)) pc.draw(g, e.time);
 
     // spawn pad
     oval(g, SPAWN.x, SPAWN.y + 10, 62, 34, '#d9c9a3', 0);

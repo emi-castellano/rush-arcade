@@ -1,4 +1,6 @@
 import { AREA, AREAS, GATE_W, SPAWN, WALL, WORLD } from './config';
+import { KEEP_OUT, SOLIDS } from './landmarks';
+import { mulberry } from './world-rng';
 
 export interface Rect {
   x: number;
@@ -71,18 +73,19 @@ export function blocked(x: number, y: number, r: number, bossesDown: number): bo
   if (areaAt(x, y) > bossesDown) return true;
   for (const w of WALLS) if (circleHitsRect(x, y, r, w)) return true;
   for (const g of GATES) if (g.index >= bossesDown && circleHitsRect(x, y, r, g)) return true;
+  for (const s of SOLIDS) {
+    if (s.k === 'r') {
+      if (circleHitsRect(x, y, r, s)) return true;
+    } else {
+      const ex = (x - s.x) / (s.rx + r);
+      const ey = (y - s.y) / (s.ry + r);
+      if (ex * ex + ey * ey < 1) return true;
+    }
+  }
   return false;
 }
 
-/** Deterministic RNG so decorations are identical between visits. */
-export function mulberry(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { mulberry };
 
 export interface Deco {
   x: number;
@@ -115,6 +118,7 @@ export function scatter(area: number, count: number, taken: Spot[], minGap: numb
     [SPAWN, 260],
     [BOSS_SPOTS[area], 250],
     [SPECIAL_SPOTS[area], 150],
+    ...KEEP_OUT.filter((k) => k.area === area).map((k): [Spot, number] => [k, k.r]),
     ...GATES.map((g): [Spot, number] => [{ x: g.x + g.w / 2, y: g.y + g.h / 2 }, 220]),
   ];
   const out: Spot[] = [];
