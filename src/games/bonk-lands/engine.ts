@@ -1,0 +1,1050 @@
+import { setBest } from '../../lib/storage';
+import { music, sfx } from './audio';
+import {
+  AREA, AREAS, AREA_WEAPONS, BASE_STATS, BOSS, HOTBAR_SIZE, MAX_WEAPON_LEVEL, PLAYER_R, PLAYER_SPEED,
+  RESOURCE_HP, RESPAWN, REWARD_COLOR, REWARD_NAME, REWARD_RANGE, SPAWN, SPECIAL, WARRIOR, WEAPONS,
+  weaponDamage, type Reward, type RewardKind, type WeaponId,
+} from './config';
+import { BOSS_SPOTS, SPECIAL_SPOTS, areaAt, blocked, mulberry, scatter } from './world';
+
+const SAVE_KEY = 'rush-arcade.bonk-lands.save';
+
+export interface Resource {
+  type: 'tree' | 'rock';
+  area: number;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  reward: Reward;
+  dead: number; // respawn countdown, 0 = alive
+  shake: number;
+  grow: number;
+}
+
+export type EnemyRole = 'warrior' | 'special' | 'boss';
+
+export interface Enemy {
+  role: EnemyRole;
+  ranged: boolean;
+  area: number;
+  homeX: number;
+  homeY: number;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  dmg: number;
+  speed: number;
+  reward: Reward | null;
+  dead: number;
+  aggro: boolean;
+  facing: number;
+  cooldown: number;
+  windup: number; // >0 while telegraphing an attack
+  move: 'hit' | 'slam' | 'volley' | 'charge';
+  charge: number;
+  kx: number;
+  ky: number;
+  flash: number;
+  grow: number;
+  walk: number;
+  wanderX: number;
+  wanderY: number;
+  wanderT: number;
+  attackCount: number;
+}
+
+export interface Projectile {
+  kind: WeaponId | 'enemy';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  dmg: number;
+  life: number;
+  age: number;
+  color: string;
+  returning: boolean;
+  hit: Set<object>;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  size: number;
+  color: string;
+  grav: number;
+}
+
+export interface Floater {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  size: number;
+}
+
+export interface Wave {
+  x: number;
+  y: number;
+  r: number;
+  max: number;
+  dmg: number;
+  hit: boolean;
+  color: string;
+}
+
+export type Phase = 'ready' | 'play' | 'dead' | 'victory';
+
+export interface Snapshot {
+  phase: Phase;
+  paused: boolean;
+  inventory: boolean;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  attack: number;
+  regen: number;
+  area: number;
+  bossesDown: number;
+  weapons: Partial<Record<WeaponId, number>>;
+  hotbar: (WeaponId | null)[];
+  active: number;
+  boss: { name: string; hp: number; maxHp: number } | null;
+  banner: { title: string; sub: string; id: number } | null;
+  hasSave: boolean;
+}
+
+interface SaveData {
+  maxHp: number;
+  damage: number;
+  regen: number;
+  bossesDown: number;
+  weapons: Partial<Record<WeaponId, number>>;
+  hotbar: (WeaponId | null)[];
+  active: number;
+}
+
+function loadSave(): SaveData | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as SaveData;
+    return s.maxHp > 0 && s.weapons?.chicken && Array.isArray(s.hotbar) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
+const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+export const fmtReward = (r: Reward) => (r.kind === 'regen' ? `+${r.amount.toFixed(1)}/s` : `+${r.amount}`);
+
+export class BonkEngine {
+  phase: Phase = 'ready';
+  paused = false;
+  inventory = false;
+  time = 0;
+
+  player = {
+    x: SPAWN.x, y: SPAWN.y, hp: BASE_STATS.maxHp, facing: 0, walk: 0, moving: false,
+    cooldown: 0, swing: 0, swingDur: 0.2, swingHit: true, flash: 0, invuln: 0, kx: 0, ky: 0,
+  };
+  stats = { ...BASE_STATS };
+  weapons: Partial<Record<WeaponId, number>> = { chicken: 1 };
+  hotbar: (WeaponId | null)[] = ['chicken', null, null, null, null];
+  active = 0;
+  bossesDown = 0;
+
+  resources: Resource[] = [];
+  enemies: Enemy[] = [];
+  projectiles: Projectile[] = [];
+  particles: Particle[] = [];
+  floaters: Floater[] = [];
+  waves: Wave[] = [];
+  shake = 0;
+
+  // input
+  private keys = new Set<string>();
+  joy = { x: 0, y: 0 };
+  attackHeld = false;
+  /** World-space mouse aim; null when attacking by keyboard / touch (auto-aim). */
+  aim: { x: number; y: number } | null = null;
+
+  private banner: Snapshot['banner'] = null;
+  private bannerT = 0;
+  private deadT = 0;
+  private stepT = 0;
+  private saveT = 0;
+  private emitT = 0;
+  private area = 0;
+  private listeners = new Set<() => void>();
+  private snapshot: Snapshot;
+  private hasSave = loadSave() !== null;
+
+  constructor() {
+    this.populate();
+    this.snapshot = this.build();
+  }
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  getSnapshot = () => this.snapshot;
+
+  private emit() {
+    this.snapshot = this.build();
+    this.listeners.forEach((f) => f());
+  }
+
+  get weapon(): WeaponId {
+    return this.hotbar[this.active] ?? 'chicken';
+  }
+
+  get attackPower() {
+    return Math.round(this.stats.damage + weaponDamage(this.weapon, this.weapons[this.weapon] ?? 1));
+  }
+
+  private build(): Snapshot {
+    const boss = this.enemies.find((e) => e.role === 'boss' && !e.dead && e.aggro);
+    return {
+      phase: this.phase,
+      paused: this.paused,
+      inventory: this.inventory,
+      hp: Math.max(0, Math.ceil(this.player.hp)),
+      maxHp: Math.round(this.stats.maxHp),
+      damage: Math.round(this.stats.damage),
+      attack: this.attackPower,
+      regen: this.stats.regen,
+      area: this.area,
+      bossesDown: this.bossesDown,
+      weapons: { ...this.weapons },
+      hotbar: [...this.hotbar],
+      active: this.active,
+      boss: boss ? { name: AREAS[boss.area].boss.name, hp: Math.ceil(boss.hp), maxHp: boss.maxHp } : null,
+      banner: this.banner,
+      hasSave: this.hasSave,
+    };
+  }
+
+  // ------------------------------------------------------------ setup
+
+  private rollReward(area: number, kinds: RewardKind[]): Reward {
+    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    const [lo, hi] = REWARD_RANGE[kind][area];
+    const rare = Math.random() < 0.08;
+    let amount = rare ? hi * 2 : lo + Math.random() * (hi - lo);
+    amount = kind === 'regen' ? Math.round(amount * 10) / 10 : Math.round(amount);
+    return { kind, amount, rare };
+  }
+
+  private makeEnemy(role: EnemyRole, area: number, x: number, y: number, ranged = false): Enemy {
+    const table = role === 'boss' ? BOSS : role === 'special' ? SPECIAL : WARRIOR;
+    const e: Enemy = {
+      role, ranged, area, homeX: x, homeY: y, x, y,
+      r: role === 'boss' ? 52 : role === 'special' ? 26 : 19,
+      hp: table.hp[area], maxHp: table.hp[area], dmg: table.dmg[area],
+      speed: role === 'boss' ? 105 : role === 'special' ? 150 : 120 + area * 8,
+      reward: null, dead: 0, aggro: false, facing: Math.PI / 2, cooldown: 1, windup: 0, move: 'hit', charge: 0,
+      kx: 0, ky: 0, flash: 0, grow: 1, walk: Math.random() * 6, wanderX: x, wanderY: y, wanderT: Math.random() * 3,
+      attackCount: 0,
+    };
+    if (role === 'warrior') e.reward = this.rollReward(area, ['regen', 'damage', 'maxHp']);
+    return e;
+  }
+
+  private populate() {
+    const rnd = mulberry(Math.floor(Math.random() * 1e9));
+    this.resources = [];
+    this.enemies = [];
+    AREAS.forEach((_, area) => {
+      const taken: { x: number; y: number }[] = [];
+      const add = (type: 'tree' | 'rock', count: number) => {
+        for (const p of scatter(area, count, taken, 125, rnd)) {
+          const hp = RESOURCE_HP[type][area];
+          this.resources.push({
+            type, area, x: p.x, y: p.y, r: type === 'tree' ? 17 : 26, hp, maxHp: hp,
+            reward: this.rollReward(area, ['maxHp', 'damage']), dead: 0, shake: 0, grow: 1,
+          });
+        }
+      };
+      add('tree', 20);
+      add('rock', 12);
+      scatter(area, 11, taken, 130, rnd).forEach((p, i) => this.enemies.push(this.makeEnemy('warrior', area, p.x, p.y, i % 4 === 3)));
+      const sp = SPECIAL_SPOTS[area];
+      this.enemies.push(this.makeEnemy('special', area, sp.x, sp.y));
+      const bs = BOSS_SPOTS[area];
+      const boss = this.makeEnemy('boss', area, bs.x, bs.y);
+      if (area < this.bossesDown) boss.dead = Infinity;
+      this.enemies.push(boss);
+    });
+  }
+
+  start(resume: boolean) {
+    const save = resume ? loadSave() : null;
+    this.stats = save ? { maxHp: save.maxHp, damage: save.damage, regen: save.regen } : { ...BASE_STATS };
+    this.weapons = save ? { ...save.weapons } : { chicken: 1 };
+    this.hotbar = save ? Array.from({ length: HOTBAR_SIZE }, (_, i) => save.hotbar[i] ?? null) : ['chicken', null, null, null, null];
+    this.active = save ? save.active : 0;
+    this.bossesDown = save ? save.bossesDown : 0;
+    this.populate();
+    this.resetPlayer();
+    this.phase = 'play';
+    this.paused = false;
+    this.inventory = false;
+    this.say('Giggle Meadow', save ? 'Welcome back, hero.' : 'Chop, mine and bonk to get stronger.');
+    this.save();
+    this.emit();
+  }
+
+  private resetPlayer() {
+    Object.assign(this.player, { x: SPAWN.x, y: SPAWN.y, hp: this.stats.maxHp, cooldown: 0, swing: 0, swingHit: true, invuln: 1.5, kx: 0, ky: 0, flash: 0 });
+    this.projectiles = [];
+    this.waves = [];
+    this.area = 0;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      Object.assign(e, { x: e.homeX, y: e.homeY, hp: e.maxHp, aggro: false, windup: 0, charge: 0, kx: 0, ky: 0 });
+    }
+  }
+
+  save() {
+    if (this.phase === 'ready') return;
+    const data: SaveData = {
+      ...this.stats, bossesDown: this.bossesDown, weapons: this.weapons, hotbar: this.hotbar, active: this.active,
+    };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      this.hasSave = true;
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  private say(title: string, sub: string, time = 3) {
+    this.banner = { title, sub, id: (this.banner?.id ?? 0) + 1 };
+    this.bannerT = time;
+  }
+
+  // ------------------------------------------------------------ input
+
+  keyDown(code: string) {
+    sfx.init();
+    if (this.phase !== 'play') return;
+    if (code === 'KeyI' || code === 'Tab' || code === 'KeyB') return this.toggleInventory();
+    if (code === 'Escape' || code === 'KeyP') {
+      if (this.inventory) return this.toggleInventory();
+      return this.togglePause();
+    }
+    const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
+    if (digit) return this.select(Number(digit[1]) - 1);
+    if (code === 'KeyQ') return this.cycle(-1);
+    if (code === 'KeyE') return this.cycle(1);
+    this.keys.add(code);
+  }
+
+  keyUp(code: string) {
+    this.keys.delete(code);
+  }
+
+  clearInput() {
+    this.keys.clear();
+    this.joy = { x: 0, y: 0 };
+    this.attackHeld = false;
+    this.aim = null;
+  }
+
+  select(i: number) {
+    if (!this.hotbar[i] || i === this.active) return;
+    this.active = i;
+    sfx.select();
+    this.emit();
+  }
+
+  cycle(dir: number) {
+    for (let n = 1; n < HOTBAR_SIZE; n++) {
+      const i = (this.active + dir * n + HOTBAR_SIZE * n) % HOTBAR_SIZE;
+      if (this.hotbar[i]) return this.select(i);
+    }
+  }
+
+  /** Puts a weapon into a hot bar slot, swapping if it was already in another one. */
+  assign(slot: number, id: WeaponId) {
+    if (!this.weapons[id]) return;
+    const from = this.hotbar.indexOf(id);
+    const prev = this.hotbar[slot];
+    if (from >= 0) this.hotbar[from] = prev;
+    this.hotbar[slot] = id;
+    if (!this.hotbar[this.active]) this.active = slot;
+    sfx.select();
+    this.save();
+    this.emit();
+  }
+
+  clearSlot(slot: number) {
+    if (this.hotbar.filter(Boolean).length <= 1 || !this.hotbar[slot]) return sfx.nope();
+    this.hotbar[slot] = null;
+    if (this.active === slot) this.active = this.hotbar.findIndex(Boolean);
+    sfx.select();
+    this.save();
+    this.emit();
+  }
+
+  toggleInventory() {
+    if (this.phase !== 'play') return;
+    this.inventory = !this.inventory;
+    this.paused = false;
+    this.clearInput();
+    sfx.select();
+    this.emit();
+  }
+
+  togglePause() {
+    if (this.phase !== 'play') return;
+    this.paused = !this.paused;
+    this.clearInput();
+    this.emit();
+  }
+
+  continueAfterVictory() {
+    this.phase = 'play';
+    this.emit();
+  }
+
+  // ------------------------------------------------------------ simulation
+
+  update(dt: number) {
+    if (this.paused || this.inventory || this.phase === 'ready' || this.phase === 'victory') return;
+    this.time += dt;
+
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      if (this.bannerT <= 0) this.banner = null;
+    }
+    this.updateEffects(dt);
+
+    if (this.phase === 'dead') {
+      this.deadT -= dt;
+      if (this.deadT <= 0) {
+        this.resetPlayer();
+        this.phase = 'play';
+        sfx.respawn();
+        this.burst(SPAWN.x, SPAWN.y - 20, '#fff2a8', 30, 220);
+        this.emit();
+      }
+    } else {
+      this.updatePlayer(dt);
+    }
+
+    this.updateResources(dt);
+    for (const e of this.enemies) this.updateEnemy(e, dt);
+    this.updateProjectiles(dt);
+    this.updateWaves(dt);
+
+    const boss = this.enemies.find((e) => e.role === 'boss' && !e.dead && e.aggro);
+    music.setTheme(boss ? 'boss' : (this.area as 0 | 1 | 2 | 3));
+
+    this.saveT += dt;
+    if (this.saveT > 5) {
+      this.saveT = 0;
+      this.save();
+    }
+    this.emitT += dt;
+    if (this.emitT > 0.1) {
+      this.emitT = 0;
+      this.emit();
+    }
+  }
+
+  private tryMove(o: { x: number; y: number }, dx: number, dy: number, r: number) {
+    const free = (x: number, y: number) =>
+      !blocked(x, y, r, this.bossesDown) &&
+      !this.resources.some((q) => {
+        if (q.dead) return false;
+        const d = dist(x, y, q.x, q.y);
+        // allow moving out of an overlap (e.g. something respawned against you)
+        return d < r + q.r && d < dist(o.x, o.y, q.x, q.y);
+      });
+    if (free(o.x + dx, o.y)) o.x += dx;
+    if (free(o.x, o.y + dy)) o.y += dy;
+  }
+
+  private updatePlayer(dt: number) {
+    const p = this.player;
+    const k = this.keys;
+    let mx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + this.joy.x;
+    let my = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + this.joy.y;
+    const len = Math.hypot(mx, my);
+    if (len > 1) {
+      mx /= len;
+      my /= len;
+    }
+    p.moving = len > 0.12;
+    if (p.moving) {
+      this.tryMove(p, mx * PLAYER_SPEED * dt, my * PLAYER_SPEED * dt, PLAYER_R);
+      p.walk += dt * 11 * Math.min(1, len);
+      if (p.swing <= 0) p.facing = Math.atan2(my, mx);
+      this.stepT -= dt;
+      if (this.stepT <= 0) {
+        this.stepT = 0.29;
+        sfx.step();
+        this.particles.push({ x: p.x, y: p.y + 12, vx: -mx * 30, vy: -20, life: 0.35, max: 0.35, size: 5, color: AREAS[this.area].detail, grav: 0 });
+      }
+    }
+    if (p.kx || p.ky) {
+      this.tryMove(p, p.kx * dt, p.ky * dt, PLAYER_R);
+      const f = Math.exp(-9 * dt);
+      p.kx = Math.abs(p.kx) < 5 ? 0 : p.kx * f;
+      p.ky = Math.abs(p.ky) < 5 ? 0 : p.ky * f;
+    }
+
+    const area = areaAt(p.x, p.y);
+    if (area !== this.area) {
+      this.area = area;
+      this.say(AREAS[area].name, area < this.bossesDown ? 'Boss defeated' : `Beware of ${AREAS[area].boss.name}`);
+      this.emit();
+    }
+
+    p.flash = Math.max(0, p.flash - dt);
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.hp = Math.min(this.stats.maxHp, p.hp + this.stats.regen * dt);
+
+    p.cooldown -= dt;
+    if (p.swing > 0) {
+      p.swing -= dt;
+      if (!p.swingHit && p.swing < p.swingDur * 0.55) {
+        p.swingHit = true;
+        this.resolveSwing();
+      }
+    }
+    if ((this.attackHeld || k.has('Space')) && p.cooldown <= 0) this.startAttack();
+  }
+
+  private autoAim(range: number): number | null {
+    const p = this.player;
+    const reach = Math.max(range * 1.5, 130);
+    let best: number | null = null;
+    let bestD = Infinity;
+    const consider = (x: number, y: number, r: number, bias: number) => {
+      const d = dist(p.x, p.y, x, y) - r;
+      if (d < reach && d + bias < bestD) {
+        bestD = d + bias;
+        best = Math.atan2(y - p.y, x - p.x);
+      }
+    };
+    for (const e of this.enemies) if (!e.dead) consider(e.x, e.y, e.r, 0);
+    for (const q of this.resources) if (!q.dead) consider(q.x, q.y, q.r, 60);
+    return best;
+  }
+
+  private startAttack() {
+    const p = this.player;
+    const id = this.weapon;
+    const w = WEAPONS[id];
+    if (id === 'banana' && this.projectiles.some((q) => q.kind === 'banana')) return;
+    if (this.aim) p.facing = Math.atan2(this.aim.y - p.y, this.aim.x - p.x);
+    else p.facing = this.autoAim(w.range) ?? p.facing;
+    p.cooldown = w.cooldown;
+    p.swingDur = Math.min(0.3, w.cooldown * 0.8);
+    p.swing = p.swingDur;
+    p.swingHit = false;
+    sfx.swing(id);
+  }
+
+  private resolveSwing() {
+    const p = this.player;
+    const id = this.weapon;
+    const w = WEAPONS[id];
+    const dmg = this.attackPower;
+    if (w.kind !== 'melee') {
+      const speed = w.kind === 'boomerang' ? 520 : id === 'taco' ? 480 : 640;
+      this.projectiles.push({
+        kind: id, x: p.x + Math.cos(p.facing) * 26, y: p.y + Math.sin(p.facing) * 26,
+        vx: Math.cos(p.facing) * speed, vy: Math.sin(p.facing) * speed,
+        r: w.kind === 'boomerang' ? 16 : 11, dmg, life: w.range / speed, age: 0, color: w.color, returning: false, hit: new Set(),
+      });
+      return;
+    }
+    if (id === 'hammer') {
+      this.shake = Math.max(this.shake, 6);
+      this.waves.push({ x: p.x, y: p.y, r: 10, max: w.range, dmg: 0, hit: true, color: w.color });
+    }
+    const inArc = (x: number, y: number, r: number) => {
+      const d = dist(p.x, p.y, x, y);
+      if (d > w.range + r) return false;
+      return d < r + PLAYER_R + 6 || angleDiff(Math.atan2(y - p.y, x - p.x), p.facing) <= w.arc / 2 + Math.atan2(r, d);
+    };
+    let landed = false;
+    for (const e of this.enemies) {
+      if (!e.dead && inArc(e.x, e.y, e.r)) {
+        this.hurtEnemy(e, dmg, Math.atan2(e.y - p.y, e.x - p.x), w.knock);
+        landed = true;
+      }
+    }
+    for (const q of this.resources) {
+      if (!q.dead && inArc(q.x, q.y, q.r)) {
+        this.hurtResource(q, dmg);
+        landed = true;
+      }
+    }
+    if (landed) {
+      this.shake = Math.max(this.shake, 3);
+      if (id === 'pan') sfx.bong();
+      if (id === 'chicken' || id === 'hammer') sfx.squeak();
+      if (id === 'trout') sfx.splat();
+    }
+  }
+
+  private damageText(x: number, y: number, amount: number, color: string) {
+    this.floaters.push({ x: x + (Math.random() - 0.5) * 20, y, text: String(Math.round(amount)), color, life: 0.7, size: 17 });
+  }
+
+  private burst(x: number, y: number, color: string, n: number, speed: number, grav = 320) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.35 + Math.random() * 0.65);
+      const life = 0.35 + Math.random() * 0.45;
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life, max: life, size: 3 + Math.random() * 5, color, grav });
+    }
+  }
+
+  private hurtResource(q: Resource, dmg: number) {
+    q.hp -= dmg;
+    q.shake = 0.25;
+    const a = AREAS[q.area];
+    this.damageText(q.x, q.y - (q.type === 'tree' ? 60 : 30), dmg, '#ffffff');
+    if (q.type === 'tree') {
+      sfx.chop();
+      this.burst(q.x, q.y - 30, a.leaf[1], 6, 150);
+    } else {
+      sfx.mine();
+      this.burst(q.x, q.y - 10, a.rock[1], 6, 160);
+    }
+    if (q.hp > 0) return;
+    if (q.type === 'tree') {
+      sfx.treeFall();
+      this.burst(q.x, q.y - 50, a.leaf[0], 24, 220);
+      this.burst(q.x, q.y - 10, '#a8703d', 10, 160);
+    } else {
+      sfx.rockBreak();
+      this.burst(q.x, q.y - 8, a.rock[0], 26, 240);
+    }
+    q.dead = RESPAWN[q.type];
+    this.grant(q.reward);
+  }
+
+  private grant(r: Reward) {
+    const p = this.player;
+    this.stats[r.kind] = Math.round((this.stats[r.kind] + r.amount) * 10) / 10;
+    if (r.kind === 'maxHp') p.hp = Math.min(this.stats.maxHp, p.hp + r.amount);
+    this.floaters.push({
+      x: p.x, y: p.y - 62, text: `${fmtReward(r)} ${REWARD_NAME[r.kind]}${r.rare ? '!!' : ''}`,
+      color: REWARD_COLOR[r.kind], life: 1.5, size: r.rare ? 26 : 20,
+    });
+    if (r.rare) sfx.rare();
+    else sfx.reward();
+    this.emit();
+  }
+
+  private hurtEnemy(e: Enemy, dmg: number, dir: number, knock: number) {
+    e.hp -= dmg;
+    e.flash = 0.12;
+    if (!e.aggro) this.alert(e);
+    const mass = e.role === 'boss' ? 0.08 : e.role === 'special' ? 0.5 : 1;
+    e.kx += Math.cos(dir) * knock * mass * 1.6;
+    e.ky += Math.sin(dir) * knock * mass * 1.6;
+    this.damageText(e.x, e.y - e.r * 2, dmg, '#ffe45e');
+    this.burst(e.x, e.y - e.r * 0.7, '#ffffff', 5, 180);
+    sfx.hit();
+    if (e.hp <= 0) this.killEnemy(e);
+  }
+
+  private killEnemy(e: Enemy) {
+    const a = AREAS[e.area];
+    e.aggro = false;
+    e.windup = 0;
+    e.charge = 0;
+    sfx.enemyDie();
+    this.burst(e.x, e.y - e.r, e.role === 'boss' ? a.boss.cloth : a.warrior.skin, e.role === 'boss' ? 60 : 20, 260);
+    if (e.role === 'warrior') {
+      e.dead = RESPAWN.warrior;
+      if (e.reward) this.grant(e.reward);
+    } else if (e.role === 'special') {
+      e.dead = RESPAWN.special;
+      this.specialLoot(e.area);
+    } else {
+      e.dead = Infinity;
+      this.bossBeaten(e);
+    }
+  }
+
+  private specialLoot(area: number) {
+    const missing = AREA_WEAPONS[area].filter((id) => !this.weapons[id]);
+    const upgradable = (Object.keys(this.weapons) as WeaponId[]).filter((id) => (this.weapons[id] ?? 0) < MAX_WEAPON_LEVEL);
+    // The first kill in an area always hands out a new weapon; after that it is a coin flip.
+    const owned = AREA_WEAPONS[area].length - missing.length;
+    if (missing.length && (owned === 0 || Math.random() < 0.5 || !upgradable.length)) {
+      const id = missing[Math.floor(Math.random() * missing.length)];
+      this.weapons[id] = 1;
+      const slot = this.hotbar.indexOf(null);
+      if (slot >= 0) {
+        this.hotbar[slot] = id;
+        this.active = slot;
+      }
+      sfx.newWeapon();
+      this.say(`NEW WEAPON: ${WEAPONS[id].name}`, slot >= 0 ? WEAPONS[id].blurb : 'Open your bag to put it on the hot bar.', 3.5);
+    } else if (upgradable.length) {
+      const id = upgradable.includes(this.weapon) ? this.weapon : upgradable[Math.floor(Math.random() * upgradable.length)];
+      this.weapons[id] = (this.weapons[id] ?? 1) + 1;
+      sfx.upgrade();
+      this.say(`${WEAPONS[id].name} → LV ${this.weapons[id]}`, `Weapon damage is now ${weaponDamage(id, this.weapons[id]!)}`, 3.5);
+    } else {
+      this.grant({ kind: 'damage', amount: REWARD_RANGE.damage[area][1] * 3, rare: true });
+    }
+    this.save();
+    this.emit();
+  }
+
+  private bossBeaten(e: Enemy) {
+    this.bossesDown = Math.max(this.bossesDown, e.area + 1);
+    this.shake = 16;
+    sfx.unlock();
+    this.grant({ kind: 'maxHp', amount: REWARD_RANGE.maxHp[e.area][1] * 2, rare: true });
+    this.stats.damage += REWARD_RANGE.damage[e.area][1];
+    this.player.hp = this.stats.maxHp;
+    this.projectiles = this.projectiles.filter((q) => q.kind !== 'enemy');
+    this.waves = [];
+    setBest('bonk-lands', this.bossesDown);
+    if (this.bossesDown >= AREAS.length) {
+      this.phase = 'victory';
+      this.clearInput();
+    } else {
+      this.say(
+        `${AREAS[e.area].boss.name} BONKED!`,
+        `+${REWARD_RANGE.damage[e.area][1]} Damage · ${AREAS[this.bossesDown].name} is now unlocked`,
+        4,
+      );
+    }
+    this.save();
+    this.emit();
+  }
+
+  private alert(e: Enemy) {
+    e.aggro = true;
+    if (e.role === 'boss') {
+      sfx.bossRoar();
+      this.shake = Math.max(this.shake, 8);
+      e.cooldown = 1.2;
+    } else {
+      sfx.enemyAlert();
+      this.floaters.push({ x: e.x, y: e.y - e.r * 3, text: '!', color: '#ff4d4d', life: 0.8, size: 30 });
+    }
+  }
+
+  private hurtPlayer(dmg: number, dir: number) {
+    const p = this.player;
+    if (this.phase !== 'play' || p.invuln > 0) return;
+    p.hp -= dmg;
+    p.flash = 0.18;
+    p.invuln = 0.35;
+    p.kx += Math.cos(dir) * 260;
+    p.ky += Math.sin(dir) * 260;
+    this.shake = Math.max(this.shake, 6);
+    this.damageText(p.x, p.y - 50, dmg, '#ff5d5d');
+    sfx.hurt();
+    if (p.hp <= 0) {
+      p.hp = 0;
+      this.phase = 'dead';
+      this.deadT = 2.6;
+      this.clearInput();
+      sfx.die();
+      this.burst(p.x, p.y - 20, '#ffcf9e', 30, 260);
+      this.save();
+    }
+    this.emit();
+  }
+
+  private updateResources(dt: number) {
+    const p = this.player;
+    for (const q of this.resources) {
+      q.shake = Math.max(0, q.shake - dt);
+      q.grow = Math.min(1, q.grow + dt * 2.5);
+      if (!q.dead) continue;
+      q.dead -= dt;
+      if (q.dead > 0) continue;
+      if (dist(p.x, p.y, q.x, q.y) < 90) {
+        q.dead = 1; // wait for the hero to step away
+        continue;
+      }
+      q.dead = 0;
+      q.hp = q.maxHp;
+      q.grow = 0;
+      q.reward = this.rollReward(q.area, ['maxHp', 'damage']);
+    }
+  }
+
+  private updateEnemy(e: Enemy, dt: number) {
+    const p = this.player;
+    if (e.dead) {
+      if (e.dead === Infinity) return;
+      e.dead -= dt;
+      if (e.dead > 0) return;
+      if (dist(p.x, p.y, e.homeX, e.homeY) < 340) {
+        e.dead = 2;
+        return;
+      }
+      e.dead = 0;
+      Object.assign(e, { x: e.homeX, y: e.homeY, hp: e.maxHp, grow: 0, kx: 0, ky: 0, cooldown: 1 });
+      if (e.role === 'warrior') e.reward = this.rollReward(e.area, ['regen', 'damage', 'maxHp']);
+      return;
+    }
+    e.flash = Math.max(0, e.flash - dt);
+    e.grow = Math.min(1, e.grow + dt * 2.5);
+    e.cooldown -= dt;
+
+    const d = dist(e.x, e.y, p.x, p.y);
+    const sight = e.role === 'boss' ? 330 : e.role === 'special' ? 230 : 200;
+    const leash = e.role === 'boss' ? 560 : 520;
+    const reachable = this.phase === 'play' && areaAt(p.x, p.y) === e.area;
+    if (!e.aggro && reachable && d < sight) this.alert(e);
+    if (e.aggro && (!reachable || dist(e.x, e.y, e.homeX, e.homeY) > leash || d > sight * 2.4)) {
+      e.aggro = false;
+      e.windup = 0;
+      e.charge = 0;
+    }
+
+    // enemies never leave their own area
+    const a = AREAS[e.area];
+    const pad = e.r + 34;
+    const step = (dx: number, dy: number) => {
+      this.tryMove(e, dx, dy, e.r * 0.7);
+      e.x = Math.max(a.x + pad, Math.min(a.x + AREA - pad, e.x));
+      e.y = Math.max(a.y + pad, Math.min(a.y + AREA - pad, e.y));
+    };
+
+    if (e.kx || e.ky) {
+      step(e.kx * dt, e.ky * dt);
+      const f = Math.exp(-10 * dt);
+      e.kx = Math.abs(e.kx) < 5 ? 0 : e.kx * f;
+      e.ky = Math.abs(e.ky) < 5 ? 0 : e.ky * f;
+    }
+
+    if (e.charge > 0) {
+      e.charge -= dt;
+      step(Math.cos(e.facing) * 520 * dt, Math.sin(e.facing) * 520 * dt);
+      e.walk += dt * 20;
+      if (d < e.r + PLAYER_R + 6) this.hurtPlayer(e.dmg, e.facing);
+      return;
+    }
+
+    if (e.windup > 0) {
+      e.windup -= dt;
+      if (e.windup <= 0) this.enemyStrike(e);
+      return;
+    }
+
+    let tx: number;
+    let ty: number;
+    let speed = e.speed;
+    if (e.aggro) {
+      tx = p.x;
+      ty = p.y;
+      e.facing = Math.atan2(p.y - e.y, p.x - e.x);
+      const reach = e.r + PLAYER_R + 20;
+      const wantRange = e.ranged ? 260 : e.role === 'boss' ? 380 : reach;
+      if (e.cooldown <= 0 && d < wantRange) return this.beginAttack(e, d);
+      if (e.ranged && d < 150) {
+        tx = e.x * 2 - p.x;
+        ty = e.y * 2 - p.y;
+        speed *= 0.7;
+      } else if (d < (e.ranged ? 220 : reach - 6)) return;
+    } else {
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.12 * dt);
+      e.wanderT -= dt;
+      if (e.wanderT <= 0) {
+        e.wanderT = 2 + Math.random() * 3;
+        const idle = e.role === 'boss' ? 30 : 80;
+        e.wanderX = e.homeX + (Math.random() - 0.5) * idle * 2;
+        e.wanderY = e.homeY + (Math.random() - 0.5) * idle * 2;
+      }
+      tx = e.wanderX;
+      ty = e.wanderY;
+      speed *= dist(e.x, e.y, e.homeX, e.homeY) > 180 ? 1.2 : 0.4;
+      if (dist(e.x, e.y, tx, ty) < 6) return;
+      e.facing = Math.atan2(ty - e.y, tx - e.x);
+    }
+    const ang = Math.atan2(ty - e.y, tx - e.x);
+    const bx = e.x;
+    const by = e.y;
+    step(Math.cos(ang) * speed * dt, Math.sin(ang) * speed * dt);
+    // slide around trees and rocks instead of getting stuck on them
+    if (dist(bx, by, e.x, e.y) < speed * dt * 0.35) step(Math.cos(ang + 1.4) * speed * dt, Math.sin(ang + 1.4) * speed * dt);
+    e.walk += dt * 10;
+  }
+
+  private beginAttack(e: Enemy, d: number) {
+    if (e.role === 'boss') {
+      e.attackCount++;
+      if (d < e.r + 90) e.move = e.attackCount % 3 === 0 ? 'volley' : 'slam';
+      else if (e.area >= 1 && e.attackCount % 2 === 0) e.move = 'charge';
+      else if (e.area >= 2 || e.attackCount % 3 === 0) e.move = 'volley';
+      else return void (e.cooldown = 0.4);
+      e.windup = e.move === 'slam' ? 0.85 : 0.7;
+    } else {
+      e.move = e.role === 'special' && ++e.attackCount % 3 === 0 ? 'volley' : 'hit';
+      e.windup = e.role === 'special' ? 0.45 : 0.5;
+    }
+  }
+
+  private enemyShot(e: Enemy, angle: number, speed: number, dmg: number) {
+    const a = AREAS[e.area];
+    this.projectiles.push({
+      kind: 'enemy', x: e.x + Math.cos(angle) * e.r, y: e.y + Math.sin(angle) * e.r,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r: e.role === 'boss' ? 13 : 9, dmg,
+      life: 1.8, age: 0, color: e.role === 'boss' ? a.boss.cloth : a.leaf[1], returning: false, hit: new Set(),
+    });
+  }
+
+  private enemyStrike(e: Enemy) {
+    const p = this.player;
+    const d = dist(e.x, e.y, p.x, p.y);
+    const dir = Math.atan2(p.y - e.y, p.x - e.x);
+    e.cooldown = e.role === 'boss' ? 1.5 : e.role === 'special' ? 1.1 : 1.4;
+    if (e.move === 'slam') {
+      sfx.slam();
+      this.shake = Math.max(this.shake, 12);
+      this.waves.push({ x: e.x, y: e.y, r: e.r, max: 190, dmg: e.dmg, hit: false, color: AREAS[e.area].boss.cloth });
+    } else if (e.move === 'charge') {
+      sfx.bossRoar();
+      e.facing = dir;
+      e.charge = 0.65;
+    } else if (e.move === 'volley') {
+      sfx.enemyShoot();
+      const n = e.role === 'boss' ? 8 + e.area * 3 : 5;
+      for (let i = 0; i < n; i++) {
+        const ang = e.role === 'boss' ? dir + (i / n) * Math.PI * 2 : dir + (i - 2) * 0.22;
+        this.enemyShot(e, ang, 250, Math.round(e.dmg * 0.6));
+      }
+    } else if (e.ranged) {
+      sfx.enemyShoot();
+      this.enemyShot(e, dir, 330, Math.round(e.dmg * 0.8));
+    } else {
+      sfx.enemySwing();
+      if (d < e.r + PLAYER_R + 34) this.hurtPlayer(e.dmg, dir);
+    }
+  }
+
+  private updateProjectiles(dt: number) {
+    const p = this.player;
+    this.projectiles = this.projectiles.filter((q) => {
+      q.age += dt;
+      q.life -= dt;
+      if (q.kind === 'banana') {
+        if (!q.returning && q.life <= 0) {
+          q.returning = true;
+          q.hit.clear();
+        }
+        if (q.returning) {
+          const a = Math.atan2(p.y - q.y, p.x - q.x);
+          q.vx = Math.cos(a) * 560;
+          q.vy = Math.sin(a) * 560;
+          if (dist(p.x, p.y, q.x, q.y) < 26 || q.age > 3) return false;
+        }
+      } else if (q.life <= 0) {
+        if (q.kind === 'taco') this.explode(q);
+        return false;
+      }
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+
+      if (q.kind === 'enemy') {
+        if (dist(q.x, q.y, p.x, p.y) < q.r + PLAYER_R && this.phase === 'play') {
+          this.hurtPlayer(q.dmg, Math.atan2(q.vy, q.vx));
+          return false;
+        }
+        return !blocked(q.x, q.y, 3, this.bossesDown);
+      }
+
+      if (!q.returning && blocked(q.x, q.y, 3, this.bossesDown)) {
+        if (q.kind === 'banana') q.life = 0;
+        else {
+          if (q.kind === 'taco') this.explode(q);
+          return false;
+        }
+      }
+      const w = WEAPONS[q.kind];
+      const dir = Math.atan2(q.vy, q.vx);
+      for (const e of this.enemies) {
+        if (e.dead || q.hit.has(e) || dist(q.x, q.y, e.x, e.y) > q.r + e.r) continue;
+        if (q.kind === 'taco') {
+          this.explode(q);
+          return false;
+        }
+        q.hit.add(e);
+        this.hurtEnemy(e, q.dmg, dir, w.knock);
+        if (q.kind === 'plunger') return false;
+      }
+      for (const r of this.resources) {
+        if (r.dead || q.hit.has(r) || dist(q.x, q.y, r.x, r.y) > q.r + r.r) continue;
+        if (q.kind === 'taco') {
+          this.explode(q);
+          return false;
+        }
+        q.hit.add(r);
+        this.hurtResource(r, q.dmg);
+        if (q.kind === 'plunger') return false;
+      }
+      return true;
+    });
+  }
+
+  private explode(q: Projectile) {
+    sfx.boom();
+    this.shake = Math.max(this.shake, 7);
+    this.burst(q.x, q.y, '#ffb02e', 18, 260, 100);
+    this.burst(q.x, q.y, '#7ed957', 8, 200);
+    this.waves.push({ x: q.x, y: q.y, r: 10, max: 80, dmg: 0, hit: true, color: '#ffb02e' });
+    for (const e of this.enemies) {
+      if (!e.dead && dist(q.x, q.y, e.x, e.y) < 80 + e.r) this.hurtEnemy(e, q.dmg, Math.atan2(e.y - q.y, e.x - q.x), WEAPONS.taco.knock);
+    }
+    for (const r of this.resources) if (!r.dead && dist(q.x, q.y, r.x, r.y) < 80 + r.r) this.hurtResource(r, q.dmg);
+  }
+
+  private updateWaves(dt: number) {
+    const p = this.player;
+    this.waves = this.waves.filter((w) => {
+      w.r += 420 * dt;
+      if (!w.hit && dist(w.x, w.y, p.x, p.y) < w.r + PLAYER_R) {
+        w.hit = true;
+        this.hurtPlayer(w.dmg, Math.atan2(p.y - w.y, p.x - w.x));
+      }
+      return w.r < w.max;
+    });
+  }
+
+  private updateEffects(dt: number) {
+    this.shake = Math.max(0, this.shake - dt * 30);
+    this.particles = this.particles.filter((q) => {
+      q.life -= dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.vy += q.grav * dt;
+      return q.life > 0;
+    });
+    this.floaters = this.floaters.filter((f) => {
+      f.life -= dt;
+      f.y -= 34 * dt;
+      return f.life > 0;
+    });
+  }
+}

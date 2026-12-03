@@ -7,7 +7,7 @@ export interface GameEntry {
   tags: string[];
   status: 'live' | 'soon';
   accent: [string, string];
-  art: 'timber' | 'worms' | 'mystery';
+  art: 'timber' | 'worms' | 'bonk' | 'mystery';
   /** Formats the saved best value for the card badge (default: BEST n). */
   bestLabel?: (n: number) => string;
   component?: LazyExoticComponent<ComponentType<{ onExit: () => void }>>;
@@ -36,6 +36,17 @@ export const GAMES: GameEntry[] = [
     art: 'worms',
     bestLabel: (n) => `WINS ${n}`,
     component: lazy(() => import('./worm-brawl/WormBrawl')),
+  },
+  {
+    id: 'bonk-lands',
+    title: 'Bonk Lands',
+    tagline: 'Chop, mine, bonk. Beat the bosses. Unlock the map.',
+    tags: ['Adventure', 'Action RPG', 'Mobile-ready'],
+    status: 'live',
+    accent: ['#ffd23f', '#35d07f'],
+    art: 'bonk',
+    bestLabel: (n) => `BOSSES ${n}/4`,
+    component: lazy(() => import('./bonk-lands/BonkLands')),
   },
   {
     id: 'coming-2',

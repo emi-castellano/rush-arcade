@@ -66,6 +66,21 @@ function WormArt() {
   return <canvas ref={ref} className={styles.art} aria-hidden />;
 }
 
+function BonkArt() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let dead = false;
+    void (async () => {
+      const { drawCardArt } = await import('../games/bonk-lands/render');
+      if (!dead && ref.current) drawCardArt(ref.current);
+    })();
+    return () => {
+      dead = true;
+    };
+  }, []);
+  return <canvas ref={ref} className={styles.art} style={{ imageRendering: 'auto' }} aria-hidden />;
+}
+
 function Card({ game }: { game: GameEntry }) {
   const best = useSyncExternalStore(subscribe, () => (game.status === 'live' ? getBest(game.id) : 0));
   const live = game.status === 'live';
@@ -73,7 +88,7 @@ function Card({ game }: { game: GameEntry }) {
   const body = (
     <>
       <div className={styles.cardArt}>
-        {game.art === 'timber' ? <TimberArt /> : game.art === 'worms' ? <WormArt /> : <div className={styles.mystery}>?</div>}
+        {game.art === 'timber' ? <TimberArt /> : game.art === 'worms' ? <WormArt /> : game.art === 'bonk' ? <BonkArt /> : <div className={styles.mystery}>?</div>}
         {!live && <span className={styles.badge}>SOON</span>}
         {live && best > 0 && <span className={styles.badge}>{game.bestLabel ? game.bestLabel(best) : `BEST ${best}`}</span>}
       </div>
